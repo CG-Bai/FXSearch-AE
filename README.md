@@ -6,11 +6,25 @@
 
 ---
 
-## 截图
+## 界面预览
 
-![FXSearch 添加效果](image/image%2001.png)
-![查找已用效果](image/image%2002.png)
-![设置](image/image%2003.png)
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="image/image%2001.png" alt="FXSearch 添加效果与预设" />
+      <br /><sub><b>⚡ 搜索并添加效果 / 预设（支持双语与拼音）</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="image/image%2002.png" alt="查找已用效果" />
+      <br /><sub><b>🎯 查找全工程已用效果并一键定位</b></sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="image/image%2003.png" alt="设置界面" width="520" />
+  <br /><sub><b>⚙ 支持中英切换、自定义快捷键与默认扫描范围</b></sub>
+</p>
 
 ---
 
@@ -21,8 +35,13 @@
 ### 方式一：安装包一键安装（推荐）
 
 1. 下载最新的 `FXSearch_Installer_v*.exe` 并运行。
-2. 安装程序会自动检测本机已安装的 After Effects 版本，勾选目标版本点击安装即可（支持后续一键卸载）。
+2. 安装程序会自动检测本机已安装的 After Effects 版本，勾选目标版本点击 **一键安装** 即可（支持自定义目录与后续一键卸载）。
 3. 重启 After Effects 即可生效。
+
+<p align="center">
+  <img src="image/image%2004.png" alt="FXSearch 安装程序" width="460" />
+  <br /><sub><b>📦 FXSearch 一键安装 / 卸载程序</b></sub>
+</p>
 
 > 提示：由于安装包未购买商业代码签名证书，Windows 可能会弹出 SmartScreen 提示，点击 **「更多信息」→「仍要运行」** 即可。
 
