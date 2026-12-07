@@ -11,19 +11,19 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="image/image%2001.png" alt="FXSearch 添加效果与预设" />
-      <br /><sub><b>⚡ 搜索并添加效果 / 预设（支持双语与拼音）</b></sub>
+      <img src="image/image%2003.png" alt="FXSearch 添加效果与预设" />
+      <br /><sub><b>搜索并添加效果 / 预设（支持双语与拼音）</b></sub>
     </td>
     <td align="center" width="50%">
       <img src="image/image%2002.png" alt="查找已用效果" />
-      <br /><sub><b>🎯 查找全工程已用效果并一键定位</b></sub>
+      <br /><sub><b>查找全工程已用效果并一键定位</b></sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <img src="image/image%2003.png" alt="设置界面" width="520" />
-  <br /><sub><b>⚙ 支持中英切换、自定义快捷键与默认扫描范围</b></sub>
+  <img src="image/image%2001.png" alt="设置界面" width="520" />
+  <br /><sub><b>支持中英切换、自定义快捷键与默认扫描范围</b></sub>
 </p>
 
 ---
@@ -40,7 +40,7 @@
 
 <p align="center">
   <img src="image/image%2004.png" alt="FXSearch 安装程序" width="460" />
-  <br /><sub><b>📦 FXSearch 一键安装 / 卸载程序</b></sub>
+  <br /><sub><b>FXSearch 一键安装 / 卸载程序</b></sub>
 </p>
 
 > 提示：由于安装包未购买商业代码签名证书，Windows 可能会弹出 SmartScreen 提示，点击 **「更多信息」→「仍要运行」** 即可。
