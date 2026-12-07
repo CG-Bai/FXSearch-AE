@@ -28,15 +28,16 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use aegp_host::{
-    enable_our_menu_commands, get_cmd_open_fx, get_cmd_open_used, init_aegp_globals,
-    register_menus_and_hooks,
+    enable_our_menu_commands, get_cmd_open_fx, get_cmd_open_settings, get_cmd_open_used,
+    init_aegp_globals, register_menus_and_hooks,
 };
 use search::ConsoleMode;
 use ui_win32::{
     ensure_ui_initialized, format_shortcut_spec, get_or_init_shortcuts, get_popup_hwnd,
     get_recording_target, is_modal_dialog_open, is_modifier_vk, is_popup_visible,
     open_popup_in_mode, try_sync_effects_on_idle, WM_APP_HIDE_POPUP, WM_APP_OPEN_FX,
-    WM_APP_OPEN_USED, WM_APP_RECORD_KEY, WM_APP_TOGGLE_FX, WM_APP_TOGGLE_USED,
+    WM_APP_OPEN_SETTINGS, WM_APP_OPEN_USED, WM_APP_RECORD_KEY, WM_APP_TOGGLE_FX,
+    WM_APP_TOGGLE_USED,
 };
 
 static HOOK_STARTED: AtomicBool = AtomicBool::new(false);
@@ -207,11 +208,43 @@ unsafe extern "system" fn ae_scoped_keyboard_hook(
     CallNextHookEx(null_mut(), code, wparam, lparam)
 }
 
+fn spawn_ipc_trigger_watcher() {
+    thread::spawn(|| {
+        let trigger_path = std::env::temp_dir().join("fxsearch_ipc_trigger.txt");
+        loop {
+            thread::sleep(std::time::Duration::from_millis(80));
+            if !trigger_path.exists() {
+                continue;
+            }
+            let active = unsafe { is_foreground_this_ae_process() };
+            if !active {
+                continue;
+            }
+            if let Ok(content) = std::fs::read_to_string(&trigger_path) {
+                let _ = std::fs::remove_file(&trigger_path);
+                let cmd = content.trim();
+                let app_msg = match cmd {
+                    "open_used" => WM_APP_OPEN_USED,
+                    "open_settings" => WM_APP_OPEN_SETTINGS,
+                    _ => WM_APP_OPEN_FX,
+                };
+                unsafe {
+                    let popup = get_popup_hwnd();
+                    if !popup.is_null() {
+                        let _ = PostMessageW(popup, app_msg, 0, 0);
+                    }
+                }
+            }
+        }
+    });
+}
+
 fn spawn_ae_scoped_hook_thread() {
     if HOOK_STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
     let _ = get_or_init_shortcuts();
+    spawn_ipc_trigger_watcher();
     thread::spawn(|| unsafe {
         let kb_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ae_scoped_keyboard_hook), null_mut(), 0);
         let ms_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(ae_scoped_mouse_hook), null_mut(), 0);
@@ -251,6 +284,16 @@ unsafe extern "C" fn command_hook(
                 let _ = PostMessageW(popup, WM_APP_OPEN_USED, 0, 0);
             } else {
                 open_popup_in_mode(ConsoleMode::UsedEffects, false);
+            }
+            if !handled_pb.is_null() {
+                *handled_pb = 1;
+            }
+        } else if command != 0 && command == get_cmd_open_settings() {
+            let popup = get_popup_hwnd();
+            if !popup.is_null() {
+                let _ = PostMessageW(popup, WM_APP_OPEN_SETTINGS, 0, 0);
+            } else {
+                open_popup_in_mode(ConsoleMode::Settings, false);
             }
             if !handled_pb.is_null() {
                 *handled_pb = 1;

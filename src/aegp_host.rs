@@ -6,9 +6,10 @@ use after_effects_sys::{
     kAEGPCommandSuite, kAEGPCommandSuiteVersion1, kAEGPMemorySuite, kAEGPMemorySuiteVersion1,
     kAEGPRegisterSuite, kAEGPRegisterSuiteVersion5, kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6,
     AEGP_Command, AEGP_CommandHook, AEGP_CommandSuite1, AEGP_ErrReportState, AEGP_HP_BeforeAE,
-    AEGP_IdleHook, AEGP_MemHandle, AEGP_MemorySuite1, AEGP_MenuID, AEGP_Menu_WINDOW,
-    AEGP_PluginID, AEGP_RegisterSuite5, AEGP_UpdateMenuHook, AEGP_UtilitySuite6, A_Boolean,
-    SPBasicSuite, AEGP_MENU_INSERT_SORTED,
+    AEGP_IdleHook, AEGP_MemHandle, AEGP_MemorySuite1, AEGP_MenuID, AEGP_Menu_EDIT,
+    AEGP_Menu_WINDOW, AEGP_PluginID, AEGP_RegisterSuite5, AEGP_UpdateMenuHook,
+    AEGP_UtilitySuite6, A_Boolean, SPBasicSuite, AEGP_MENU_INSERT_AT_BOTTOM,
+    AEGP_MENU_INSERT_SORTED,
 };
 use serde_json::{json, Value};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
@@ -19,6 +20,7 @@ static PICA_BASIC_PTR: AtomicPtr<SPBasicSuite> = AtomicPtr::new(null_mut());
 static AEGP_PLUGIN_ID: AtomicI32 = AtomicI32::new(0);
 static CMD_OPEN_FX: AtomicI32 = AtomicI32::new(0);
 static CMD_OPEN_USED: AtomicI32 = AtomicI32::new(0);
+static CMD_OPEN_SETTINGS: AtomicI32 = AtomicI32::new(0);
 
 pub fn init_aegp_globals(pica: *mut SPBasicSuite, plugin_id: AEGP_PluginID) {
     PICA_BASIC_PTR.store(pica, Ordering::SeqCst);
@@ -31,6 +33,10 @@ pub fn get_cmd_open_fx() -> AEGP_Command {
 
 pub fn get_cmd_open_used() -> AEGP_Command {
     CMD_OPEN_USED.load(Ordering::SeqCst)
+}
+
+pub fn get_cmd_open_settings() -> AEGP_Command {
+    CMD_OPEN_SETTINGS.load(Ordering::SeqCst)
 }
 
 unsafe fn acquire_suite<T>(name: &[u8], version: u32) -> Option<*const T> {
@@ -67,33 +73,52 @@ pub unsafe fn register_menus_and_hooks(
     if let Some(cmd_suite) = acquire_suite::<AEGP_CommandSuite1>(kAEGPCommandSuite, kAEGPCommandSuiteVersion1) {
         let mut cmd_fx: AEGP_Command = 0;
         let mut cmd_used: AEGP_Command = 0;
+        let mut cmd_settings: AEGP_Command = 0;
 
         if let Some(get_unique) = (*cmd_suite).AEGP_GetUniqueCommand {
             let _ = get_unique(&mut cmd_fx);
             let _ = get_unique(&mut cmd_used);
+            let _ = get_unique(&mut cmd_settings);
         }
         if let Some(insert_menu) = (*cmd_suite).AEGP_InsertMenuCommand {
-            if cmd_fx != 0 {
-                if let Ok(name) = CString::new("FXSearch") {
-                    let _ = insert_menu(
-                        cmd_fx,
+            let insert_with_fallback = |cmd: AEGP_Command, label: &str| {
+                if let Ok(name) = CString::new(label) {
+                    let err = insert_menu(
+                        cmd,
                         name.as_ptr(),
                         AEGP_Menu_WINDOW as AEGP_MenuID,
                         AEGP_MENU_INSERT_SORTED,
                     );
+                    if err != 0 {
+                        let err2 = insert_menu(
+                            cmd,
+                            name.as_ptr(),
+                            AEGP_Menu_WINDOW as AEGP_MenuID,
+                            AEGP_MENU_INSERT_AT_BOTTOM,
+                        );
+                        if err2 != 0 {
+                            let _ = insert_menu(
+                                cmd,
+                                name.as_ptr(),
+                                AEGP_Menu_EDIT as AEGP_MenuID,
+                                AEGP_MENU_INSERT_AT_BOTTOM,
+                            );
+                        }
+                    }
                 }
+            };
+
+            if cmd_fx != 0 {
+                insert_with_fallback(cmd_fx, "FXSearch");
                 CMD_OPEN_FX.store(cmd_fx, Ordering::SeqCst);
             }
             if cmd_used != 0 {
-                if let Ok(name) = CString::new("FXSearch - Locate Used Effects") {
-                    let _ = insert_menu(
-                        cmd_used,
-                        name.as_ptr(),
-                        AEGP_Menu_WINDOW as AEGP_MenuID,
-                        AEGP_MENU_INSERT_SORTED,
-                    );
-                }
+                insert_with_fallback(cmd_used, "FXSearch - Locate Used Effects");
                 CMD_OPEN_USED.store(cmd_used, Ordering::SeqCst);
+            }
+            if cmd_settings != 0 {
+                insert_with_fallback(cmd_settings, "FXSearch - Settings");
+                CMD_OPEN_SETTINGS.store(cmd_settings, Ordering::SeqCst);
             }
         }
         release_suite(kAEGPCommandSuite, kAEGPCommandSuiteVersion1);
@@ -102,25 +127,19 @@ pub unsafe fn register_menus_and_hooks(
     if let Some(reg_suite) = acquire_suite::<AEGP_RegisterSuite5>(kAEGPRegisterSuite, kAEGPRegisterSuiteVersion5) {
         let cmd_fx = CMD_OPEN_FX.load(Ordering::SeqCst);
         let cmd_used = CMD_OPEN_USED.load(Ordering::SeqCst);
+        let cmd_settings = CMD_OPEN_SETTINGS.load(Ordering::SeqCst);
 
         if let Some(reg_cmd) = (*reg_suite).AEGP_RegisterCommandHook {
-            if cmd_fx != 0 {
-                let _ = reg_cmd(
-                    plugin_id,
-                    AEGP_HP_BeforeAE as u32,
-                    cmd_fx,
-                    command_hook,
-                    null_mut(),
-                );
-            }
-            if cmd_used != 0 {
-                let _ = reg_cmd(
-                    plugin_id,
-                    AEGP_HP_BeforeAE as u32,
-                    cmd_used,
-                    command_hook,
-                    null_mut(),
-                );
+            for cmd in [cmd_fx, cmd_used, cmd_settings] {
+                if cmd != 0 {
+                    let _ = reg_cmd(
+                        plugin_id,
+                        AEGP_HP_BeforeAE as u32,
+                        cmd,
+                        command_hook,
+                        null_mut(),
+                    );
+                }
             }
         }
         if let Some(reg_menu) = (*reg_suite).AEGP_RegisterUpdateMenuHook {
@@ -137,13 +156,14 @@ pub unsafe fn register_menus_and_hooks(
 pub unsafe fn enable_our_menu_commands() {
     if let Some(cmd_suite) = acquire_suite::<AEGP_CommandSuite1>(kAEGPCommandSuite, kAEGPCommandSuiteVersion1) {
         if let Some(enable_fn) = (*cmd_suite).AEGP_EnableCommand {
-            let c1 = CMD_OPEN_FX.load(Ordering::SeqCst);
-            let c2 = CMD_OPEN_USED.load(Ordering::SeqCst);
-            if c1 != 0 {
-                let _ = enable_fn(c1);
-            }
-            if c2 != 0 {
-                let _ = enable_fn(c2);
+            for cmd in [
+                CMD_OPEN_FX.load(Ordering::SeqCst),
+                CMD_OPEN_USED.load(Ordering::SeqCst),
+                CMD_OPEN_SETTINGS.load(Ordering::SeqCst),
+            ] {
+                if cmd != 0 {
+                    let _ = enable_fn(cmd);
+                }
             }
         }
         release_suite(kAEGPCommandSuite, kAEGPCommandSuiteVersion1);

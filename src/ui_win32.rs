@@ -67,6 +67,7 @@ pub const WM_APP_OPEN_FX: u32 = WM_APP + 12;
 pub const WM_APP_OPEN_USED: u32 = WM_APP + 13;
 pub const WM_APP_HIDE_POPUP: u32 = WM_APP + 14;
 pub const WM_APP_RECORD_KEY: u32 = WM_APP + 15;
+pub const WM_APP_OPEN_SETTINGS: u32 = WM_APP + 16;
 
 const BASE_WIDTH: i32 = 600;
 const MAX_VISIBLE_ROWS: usize = 8;
@@ -3286,6 +3287,10 @@ unsafe extern "system" fn popup_wnd_proc(
             }
             WM_APP_OPEN_USED => {
                 open_popup_in_mode(ConsoleMode::UsedEffects, false);
+                0
+            }
+            WM_APP_OPEN_SETTINGS => {
+                open_popup_in_mode(ConsoleMode::Settings, false);
                 0
             }
 

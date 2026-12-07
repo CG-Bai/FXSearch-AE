@@ -80,13 +80,21 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "fx_search"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "after-effects-sys",
  "pinyin",
  "serde",
  "serde_json",
  "walkdir",
+ "windows-sys 0.59.0",
+ "winres",
+]
+
+[[package]]
+name = "fxsearch-installer"
+version = "1.0.1"
+dependencies = [
  "windows-sys 0.59.0",
  "winres",
 ]

@@ -47,9 +47,25 @@ fn build_aegx_pipl() -> Vec<u8> {
     buf
 }
 
+fn parse_version_u64(ver: &str) -> u64 {
+    let mut parts = [0u16; 4];
+    for (i, part) in ver.split('.').take(4).enumerate() {
+        parts[i] = part.parse::<u16>().unwrap_or(0);
+    }
+    ((parts[0] as u64) << 48)
+        | ((parts[1] as u64) << 32)
+        | ((parts[2] as u64) << 16)
+        | (parts[3] as u64)
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=src/host_script.jsx");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=Cargo.toml");
+
+    let pkg_ver = env!("CARGO_PKG_VERSION");
+    let ver_u64 = parse_version_u64(pkg_ver);
+    let ver_quad = format!("{}.0", pkg_ver);
 
     let pipl_bytes = build_aegx_pipl();
     let escaped: String = pipl_bytes
@@ -58,9 +74,19 @@ fn main() {
         .collect();
 
     let mut res = winres::WindowsResource::new();
+    res.set_version_info(winres::VersionInfo::FILEVERSION, ver_u64);
+    res.set_version_info(winres::VersionInfo::PRODUCTVERSION, ver_u64);
+    res.set("FileDescription", "FXSearch - After Effects Native Search & Effects Locator");
+    res.set("ProductName", "FXSearch");
+    res.set("CompanyName", "FXLab");
+    res.set("LegalCopyright", "Copyright (c) 2026 FXLab. All rights reserved.");
+    res.set("OriginalFilename", "FXSearch.aex");
+    res.set("InternalName", "FXSearch");
+    res.set("FileVersion", &ver_quad);
+    res.set("ProductVersion", pkg_ver);
     res.append_rc_content(&format!(
         "16000 PiPL DISCARDABLE BEGIN \"{}\" END\n",
         escaped
     ));
-    res.compile().expect("Failed to compile AEgx PiPL resource");
+    res.compile().expect("Failed to compile AEgx PiPL & VersionInfo resources");
 }
