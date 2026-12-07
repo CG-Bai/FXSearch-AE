@@ -1,25 +1,40 @@
 # FXSearch · After Effects 原生搜索与已用效果定位插件
-# 用来替代Video Copilot的FXConsole，在搜索效果的基础上增加了查找已用效果的功能
 
-原生 **64-bit C/Rust AEGP (`.aex`) 插件**，无需任何外部 `.exe`、后台进程、CEP 扩展或安装脚本，直接放入 After Effects 的 `Plug-ins` 目录即可运行。
+> 用来替代 Video Copilot 的 FXConsole，在快速搜索并添加效果 / `.ffx` 预设的基础上，增加了**查找与定位已用效果**以及**中文拼音搜索**功能。
+
+原生 **64-bit Rust AEGP (`.aex`) 插件**，无需后台常驻进程或 CEP 扩展，轻量快速，仅支持 Windows 64 位。
 
 ---
+
 ## 截图
 
 ![FXSearch 添加效果](image/image%2001.png)
 ![查找已用效果](image/image%2002.png)
 ![设置](image/image%2003.png)
 
+---
+
 ## 安装方式
 
-将纯净插件目录 **[FXSearch](file:///d:/Antigravity/AE搜索插件控制台/FXSearch)**（或其中的 **`FXSearch.aex`**）直接复制到：
+请前往 [**Releases 页面**](https://github.com/CG-Bai/FXSearch-AE/releases) 下载最新版本：
 
-```text
-C:\Program Files\Adobe\Adobe After Effects 2027\Support Files\Plug-ins\
-```
-> 提示：如果你原本安装了 Video Copilot 的 `FXConsole.aex`，两者默认热键均为 `Ctrl + Space`。你可以在呼出 `FXSearch` 后点击右上角 `⚙` 将快捷键切换为 `Shift + Space` / `Alt + Space` / `` Ctrl + ` ``，或暂时移出原版 `FXConsole.aex` 避免快捷键冲突。
+### 方式一：安装包一键安装（推荐）
 
-重启 After Effects 后即可生效（同时也会在 AE 顶部菜单 **`窗口 (Window)`** 下注册 `FXSearch` 与 `FXSearch - Locate Used Effects` 菜单项）。
+1. 下载最新的 `FXSearch_Installer_v*.exe` 并运行。
+2. 安装程序会自动检测本机已安装的 After Effects 版本，勾选目标版本点击安装即可（支持后续一键卸载）。
+3. 重启 After Effects 即可生效。
+
+> 提示：由于安装包未购买商业代码签名证书，Windows 可能会弹出 SmartScreen 提示，点击 **「更多信息」→「仍要运行」** 即可。
+
+### 方式二：手动安装
+
+1. 下载 `FXSearch.aex`，复制到：
+   ```text
+   C:\Program Files\Adobe\Adobe After Effects <版本>\Support Files\Plug-ins\FXLab\
+   ```
+2. 重启 After Effects 后即可生效（同时会在 AE 顶部菜单 **`窗口 (Window)`** 下注册 `FXSearch` 等菜单项）。
+
+> 快捷键冲突提示：如果你同时安装了 Video Copilot 的 `FXConsole.aex`，两者默认热键均为 `Ctrl + Space`。你可以在呼出 `FXSearch` 后点击右上角 `⚙` 将快捷键切换为 `Shift + Space` / `Alt + Space` / `` Ctrl + ` ``，或暂时移出原版 `FXConsole.aex`。
 
 ---
 
@@ -38,3 +53,15 @@ C:\Program Files\Adobe\Adobe After Effects 2027\Support Files\Plug-ins\
 | `Alt + F` | 在添加模式下切换筛选：全部 / 仅插件效果 / 仅 `.ffx` 预设 |
 | `Ctrl + S` | 收藏 / 取消收藏当前效果或预设（`★` 置顶排序） |
 | `Esc` | 关闭搜索悬浮窗并将焦点无缝归还给 AE |
+
+---
+
+## 从源码构建
+
+需要 Windows 64 位环境，安装 [Rust](https://www.rust-lang.org/) 与 Visual Studio MSVC C++ 构建工具，在项目根目录运行：
+
+```powershell
+.\build_release.ps1
+```
+
+构建完成后，成品插件与安装包会生成在 `dist/` 目录中。
