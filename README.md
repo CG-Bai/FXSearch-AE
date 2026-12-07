@@ -8,11 +8,16 @@
 
 ## 界面预览
 
+<p align="center">
+  <img src="image/image%2001.png" alt="FXSearch 添加效果与预设" width="800" />
+  <br /><sub><b>搜索并添加效果 / 预设（支持双语与拼音）</b></sub>
+</p>
+
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="image/image%2003.png" alt="FXSearch 添加效果与预设" />
-      <br /><sub><b>搜索并添加效果 / 预设（支持双语与拼音）</b></sub>
+      <img src="image/image%2003.png" alt="设置界面" />
+      <br /><sub><b>支持中英切换、自定义快捷键与默认扫描范围</b></sub>
     </td>
     <td align="center" width="50%">
       <img src="image/image%2002.png" alt="查找已用效果" />
@@ -21,10 +26,7 @@
   </tr>
 </table>
 
-<p align="center">
-  <img src="image/image%2001.png" alt="设置界面" width="520" />
-  <br /><sub><b>支持中英切换、自定义快捷键与默认扫描范围</b></sub>
-</p>
+
 
 ---
 
@@ -39,7 +41,7 @@
 3. 重启 After Effects 即可生效。
 
 <p align="center">
-  <img src="image/image%2004.png" alt="FXSearch 安装程序" width="460" />
+  <img src="image/image%2004.png" alt="FXSearch 安装程序" width="800" />
   <br /><sub><b>FXSearch 一键安装 / 卸载程序</b></sub>
 </p>
 
