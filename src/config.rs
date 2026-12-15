@@ -11,6 +11,9 @@ pub struct AppSettings {
     /// UI language: "zh" (Simplified Chinese) or "en" (English)
     #[serde(default = "default_language")]
     pub language: String,
+    /// UI color theme: "dark" or "light"
+    #[serde(default = "default_theme")]
+    pub theme: String,
     /// Hotkey to open FXSearch in "Apply FX / Presets" mode (default: "Ctrl+Space")
     pub hotkey_fx: String,
     /// Hotkey to open FXSearch directly in "Used Effects Finder" mode (default: "Ctrl+Shift+Space")
@@ -35,6 +38,10 @@ fn default_language() -> String {
     "zh".to_string()
 }
 
+fn default_theme() -> String {
+    "dark".to_string()
+}
+
 fn default_true_bool() -> bool {
     true
 }
@@ -43,6 +50,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             language: "zh".to_string(),
+            theme: "dark".to_string(),
             hotkey_fx: "Ctrl+Space".to_string(),
             hotkey_used: "Ctrl+Shift+Space".to_string(),
             only_in_ae: true,

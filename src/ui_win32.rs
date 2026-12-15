@@ -76,35 +76,127 @@ const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
 }
 
-const COL_BG_SHELL: COLORREF = rgb(23, 25, 32);
-const COL_BG_TOPBAR: COLORREF = rgb(16, 18, 24);
-const COL_BG_SEARCH: COLORREF = rgb(30, 34, 44);
-const COL_BG_FOOTER: COLORREF = rgb(15, 17, 22);
-const COL_BG_HOVER: COLORREF = rgb(34, 39, 50);
-const COL_BG_TOPBTN_HOVER: COLORREF = rgb(40, 46, 60);
-const COL_BORDER_TOPBTN_HOVER: COLORREF = rgb(94, 106, 132);
-const COL_BG_SEL_FX: COLORREF = rgb(24, 54, 80);
-const COL_BG_SEL_FX_HOV: COLORREF = rgb(30, 68, 98);
-const COL_BG_SEL_USED: COLORREF = rgb(46, 35, 78);
-const COL_BG_SEL_USED_HOV: COLORREF = rgb(58, 45, 96);
-const COL_BG_RECORDING: COLORREF = rgb(68, 46, 14);
-const COL_BORDER_FX: COLORREF = rgb(48, 128, 180);
-const COL_BORDER_USED: COLORREF = rgb(124, 92, 204);
-const COL_BORDER_SUBTLE: COLORREF = rgb(45, 50, 64);
+struct ThemePalette {
+    bg_shell: COLORREF,
+    bg_topbar: COLORREF,
+    bg_search: COLORREF,
+    bg_footer: COLORREF,
+    bg_hover: COLORREF,
+    bg_topbtn_idle: COLORREF,
+    bg_topbtn_pill_idle: COLORREF,
+    bg_topbtn_hover: COLORREF,
+    border_topbtn_hover: COLORREF,
+    bg_sel_fx: COLORREF,
+    bg_sel_fx_hov: COLORREF,
+    bg_sel_used: COLORREF,
+    bg_sel_used_hov: COLORREF,
+    bg_recording: COLORREF,
+    border_fx: COLORREF,
+    border_used: COLORREF,
+    border_subtle: COLORREF,
+    scroll_track: COLORREF,
+    scroll_thumb: COLORREF,
+    scroll_thumb_active: COLORREF,
+    text_main: COLORREF,
+    text_muted: COLORREF,
+    text_dim: COLORREF,
+    cyan: COLORREF,
+    violet: COLORREF,
+    amber: COLORREF,
+    green: COLORREF,
+    red_bg: COLORREF,
+    red_text: COLORREF,
+    badge_fx_bg: COLORREF,
+    badge_user_bg: COLORREF,
+    badge_ffx_bg: COLORREF,
+    prefix_fx_bg: COLORREF,
+    prefix_used_bg: COLORREF,
+    prefix_icon_fg: COLORREF,
+}
 
-const COL_SCROLL_TRACK: COLORREF = rgb(19, 21, 28);
-const COL_SCROLL_THUMB: COLORREF = rgb(68, 76, 94);
-const COL_SCROLL_THUMB_ACTIVE: COLORREF = rgb(126, 138, 166);
+const DARK_THEME: ThemePalette = ThemePalette {
+    bg_shell: rgb(23, 25, 32),
+    bg_topbar: rgb(16, 18, 24),
+    bg_search: rgb(30, 34, 44),
+    bg_footer: rgb(15, 17, 22),
+    bg_hover: rgb(34, 39, 50),
+    bg_topbtn_idle: rgb(24, 27, 36),
+    bg_topbtn_pill_idle: rgb(26, 30, 40),
+    bg_topbtn_hover: rgb(40, 46, 60),
+    border_topbtn_hover: rgb(94, 106, 132),
+    bg_sel_fx: rgb(24, 54, 80),
+    bg_sel_fx_hov: rgb(30, 68, 98),
+    bg_sel_used: rgb(46, 35, 78),
+    bg_sel_used_hov: rgb(58, 45, 96),
+    bg_recording: rgb(68, 46, 14),
+    border_fx: rgb(48, 128, 180),
+    border_used: rgb(124, 92, 204),
+    border_subtle: rgb(45, 50, 64),
+    scroll_track: rgb(19, 21, 28),
+    scroll_thumb: rgb(68, 76, 94),
+    scroll_thumb_active: rgb(126, 138, 166),
+    text_main: rgb(242, 245, 250),
+    text_muted: rgb(142, 151, 170),
+    text_dim: rgb(98, 106, 124),
+    cyan: rgb(56, 189, 248),
+    violet: rgb(196, 181, 253),
+    amber: rgb(251, 191, 36),
+    green: rgb(52, 211, 153),
+    red_bg: rgb(72, 26, 30),
+    red_text: rgb(252, 165, 165),
+    badge_fx_bg: rgb(18, 48, 70),
+    badge_user_bg: rgb(62, 44, 14),
+    badge_ffx_bg: rgb(16, 52, 42),
+    prefix_fx_bg: rgb(2, 132, 199),
+    prefix_used_bg: rgb(124, 58, 237),
+    prefix_icon_fg: rgb(242, 245, 250),
+};
 
-const COL_TEXT_MAIN: COLORREF = rgb(242, 245, 250);
-const COL_TEXT_MUTED: COLORREF = rgb(142, 151, 170);
-const COL_TEXT_DIM: COLORREF = rgb(98, 106, 124);
-const COL_CYAN: COLORREF = rgb(56, 189, 248);
-const COL_VIOLET: COLORREF = rgb(196, 181, 253);
-const COL_AMBER: COLORREF = rgb(251, 191, 36);
-const COL_GREEN: COLORREF = rgb(52, 211, 153);
-const COL_RED_BG: COLORREF = rgb(72, 26, 30);
-const COL_RED_TEXT: COLORREF = rgb(252, 165, 165);
+const LIGHT_THEME: ThemePalette = ThemePalette {
+    bg_shell: rgb(246, 248, 251),
+    bg_topbar: rgb(235, 239, 246),
+    bg_search: rgb(255, 255, 255),
+    bg_footer: rgb(237, 241, 247),
+    bg_hover: rgb(232, 238, 247),
+    bg_topbtn_idle: rgb(248, 250, 253),
+    bg_topbtn_pill_idle: rgb(248, 250, 253),
+    bg_topbtn_hover: rgb(224, 232, 244),
+    border_topbtn_hover: rgb(148, 163, 184),
+    bg_sel_fx: rgb(224, 242, 254),
+    bg_sel_fx_hov: rgb(200, 232, 253),
+    bg_sel_used: rgb(237, 233, 254),
+    bg_sel_used_hov: rgb(224, 216, 253),
+    bg_recording: rgb(254, 243, 199),
+    border_fx: rgb(14, 165, 233),
+    border_used: rgb(139, 92, 246),
+    border_subtle: rgb(214, 222, 234),
+    scroll_track: rgb(234, 238, 245),
+    scroll_thumb: rgb(184, 194, 210),
+    scroll_thumb_active: rgb(132, 146, 168),
+    text_main: rgb(22, 28, 38),
+    text_muted: rgb(88, 100, 118),
+    text_dim: rgb(120, 132, 150),
+    cyan: rgb(2, 132, 199),
+    violet: rgb(109, 40, 217),
+    amber: rgb(180, 83, 9),
+    green: rgb(5, 150, 105),
+    red_bg: rgb(254, 226, 226),
+    red_text: rgb(185, 28, 28),
+    badge_fx_bg: rgb(224, 242, 254),
+    badge_user_bg: rgb(254, 243, 199),
+    badge_ffx_bg: rgb(209, 250, 229),
+    prefix_fx_bg: rgb(2, 132, 199),
+    prefix_used_bg: rgb(124, 58, 237),
+    prefix_icon_fg: rgb(255, 255, 255),
+};
+
+fn theme_palette(is_light: bool) -> &'static ThemePalette {
+    if is_light {
+        &LIGHT_THEME
+    } else {
+        &DARK_THEME
+    }
+}
 
 const AE_LABEL_COLORS: [COLORREF; 17] = [
     rgb(100, 116, 139),
@@ -322,6 +414,7 @@ enum HitAction {
     RowClick(usize),
     StarClick(usize),
     ToggleLanguage,
+    ToggleTheme,
     StartRecordFxHotkey,
     StartRecordUsedHotkey,
     ToggleDefaultScope,
@@ -351,7 +444,9 @@ enum HoverTarget {
 
 static POPUP_HWND_ATOMIC: AtomicIsize = AtomicIsize::new(0);
 static EDIT_HWND_ATOMIC: AtomicIsize = AtomicIsize::new(0);
-static SEARCH_BG_BRUSH_ATOMIC: AtomicIsize = AtomicIsize::new(0);
+static SEARCH_BG_BRUSH_DARK_ATOMIC: AtomicIsize = AtomicIsize::new(0);
+static SEARCH_BG_BRUSH_LIGHT_ATOMIC: AtomicIsize = AtomicIsize::new(0);
+static IS_LIGHT_THEME_ATOMIC: AtomicBool = AtomicBool::new(false);
 static EDIT_FONT_ATOMIC: AtomicIsize = AtomicIsize::new(0);
 static CURRENT_DPI_ATOMIC: AtomicU32 = AtomicU32::new(96);
 static POPUP_VISIBLE: AtomicBool = AtomicBool::new(false);
@@ -707,8 +802,12 @@ pub unsafe fn ensure_ui_initialized() {
     };
     recompute_filtered(&mut st);
 
-    let search_bg_brush = CreateSolidBrush(COL_BG_SEARCH);
-    SEARCH_BG_BRUSH_ATOMIC.store(search_bg_brush as isize, Ordering::SeqCst);
+    IS_LIGHT_THEME_ATOMIC.store(st.settings.theme == "light", Ordering::SeqCst);
+
+    let search_bg_brush_dark = CreateSolidBrush(DARK_THEME.bg_search);
+    SEARCH_BG_BRUSH_DARK_ATOMIC.store(search_bg_brush_dark as isize, Ordering::SeqCst);
+    let search_bg_brush_light = CreateSolidBrush(LIGHT_THEME.bg_search);
+    SEARCH_BG_BRUSH_LIGHT_ATOMIC.store(search_bg_brush_light as isize, Ordering::SeqCst);
 
     UI_STATE.with(|c| {
         if let Ok(mut b) = c.try_borrow_mut() {
@@ -793,7 +892,7 @@ fn compute_desired_logical_height(st: &UiState) -> i32 {
     let toast_h = if st.toast_error.is_empty() { 0 } else { 28 };
 
     if st.mode == ConsoleMode::Settings {
-        return top_h + 216 + footer_h;
+        return top_h + 252 + footer_h;
     }
 
     let search_h = 46;
@@ -1417,6 +1516,7 @@ enum PaintRow {
 struct PaintSnapshot {
     dpi: u32,
     is_en: bool,
+    is_light: bool,
     recording_target: u32,
     hover: HoverTarget,
     dragging_scrollbar: bool,
@@ -1441,6 +1541,8 @@ fn has_cjk(s: &str) -> bool {
 fn build_paint_snapshot(st: &UiState) -> PaintSnapshot {
     let dpi = CURRENT_DPI_ATOMIC.load(Ordering::SeqCst).max(96);
     let is_en = st.settings.language == "en";
+    let is_light = st.settings.theme == "light";
+    let pal = theme_palette(is_light);
     let recording_target = get_recording_target();
 
     let ctx_text = if st.mode == ConsoleMode::ApplyFx {
@@ -1478,15 +1580,15 @@ fn build_paint_snapshot(st: &UiState) -> PaintSnapshot {
             if st.mode == ConsoleMode::ApplyFx {
                 let item = &st.catalog[data_idx];
                 let (badge_text, badge_bg, badge_fg) = match &item.kind {
-                    CatalogKind::Effect { .. } => ("FX", rgb(18, 48, 70), COL_CYAN),
+                    CatalogKind::Effect { .. } => ("FX", pal.badge_fx_bg, pal.cyan),
                     CatalogKind::Preset { source, .. } if source == "user" || source == "custom" => {
                         (
                             if is_en { "USER" } else { "用户" },
-                            rgb(62, 44, 14),
-                            COL_AMBER,
+                            pal.badge_user_bg,
+                            pal.amber,
                         )
                     }
-                    CatalogKind::Preset { .. } => ("FFX", rgb(16, 52, 42), COL_GREEN),
+                    CatalogKind::Preset { .. } => ("FFX", pal.badge_ffx_bg, pal.green),
                 };
 
                 let title = if item.secondary_name.is_empty() {
@@ -1552,6 +1654,7 @@ fn build_paint_snapshot(st: &UiState) -> PaintSnapshot {
     PaintSnapshot {
         dpi,
         is_en,
+        is_light,
         recording_target,
         hover: st.hover,
         dragging_scrollbar: st.dragging_scrollbar,
@@ -1614,17 +1717,18 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
     let mut computed_sb_h = 1i32;
     let mut computed_thumb_h = 1i32;
 
+    let pal = theme_palette(snap.is_light);
     let f_bold = create_ui_font(s(13), 650);
     let f_item = create_ui_font(s(14), 500);
     let f_small = create_ui_font(s(11), 400);
     let f_badge = create_ui_font(s(10), 700);
 
     let outer_border = if snap.mode == ConsoleMode::UsedEffects {
-        COL_BORDER_USED
+        pal.border_used
     } else {
-        COL_BORDER_FX
+        pal.border_fx
     };
-    draw_round_box(mem_dc, &client, s(12), COL_BG_SHELL, outer_border);
+    draw_round_box(mem_dc, &client, s(12), pal.bg_shell, outer_border);
 
     // 1. Top Header Bar
     let top_h = s(38);
@@ -1636,7 +1740,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             right: width - 1,
             bottom: top_h,
         },
-        COL_BG_TOPBAR,
+        pal.bg_topbar,
     );
     fill_solid_rect(
         mem_dc,
@@ -1646,7 +1750,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             right: width - 1,
             bottom: top_h + 1,
         },
-        COL_BORDER_SUBTLE,
+        pal.border_subtle,
     );
 
     let old_f = SelectObject(mem_dc, f_bold as _);
@@ -1670,21 +1774,21 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             mem_dc,
             &tab1_r,
             s(6),
-            if tab1_hov { COL_BG_SEL_FX_HOV } else { COL_BG_SEL_FX },
-            if tab1_hov { COL_CYAN } else { COL_BORDER_FX },
+            if tab1_hov { pal.bg_sel_fx_hov } else { pal.bg_sel_fx },
+            if tab1_hov { pal.cyan } else { pal.border_fx },
         );
-        draw_text_line(mem_dc, tab1_text, tab1_r, COL_CYAN, DT_CENTER);
+        draw_text_line(mem_dc, tab1_text, tab1_r, pal.cyan, DT_CENTER);
     } else if tab1_hov {
         draw_round_box(
             mem_dc,
             &tab1_r,
             s(6),
-            COL_BG_TOPBTN_HOVER,
-            COL_BORDER_TOPBTN_HOVER,
+            pal.bg_topbtn_hover,
+            pal.border_topbtn_hover,
         );
-        draw_text_line(mem_dc, tab1_text, tab1_r, COL_TEXT_MAIN, DT_CENTER);
+        draw_text_line(mem_dc, tab1_text, tab1_r, pal.text_main, DT_CENTER);
     } else {
-        draw_text_line(mem_dc, tab1_text, tab1_r, COL_TEXT_MUTED, DT_CENTER);
+        draw_text_line(mem_dc, tab1_text, tab1_r, pal.text_muted, DT_CENTER);
     }
     new_hits.push(HitBox {
         rect: tab1_r,
@@ -1721,24 +1825,24 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             &tab2_r,
             s(6),
             if tab2_hov {
-                COL_BG_SEL_USED_HOV
+                pal.bg_sel_used_hov
             } else {
-                COL_BG_SEL_USED
+                pal.bg_sel_used
             },
-            if tab2_hov { COL_VIOLET } else { COL_BORDER_USED },
+            if tab2_hov { pal.violet } else { pal.border_used },
         );
-        COL_VIOLET
+        pal.violet
     } else if tab2_hov {
         draw_round_box(
             mem_dc,
             &tab2_r,
             s(6),
-            COL_BG_TOPBTN_HOVER,
-            COL_BORDER_TOPBTN_HOVER,
+            pal.bg_topbtn_hover,
+            pal.border_topbtn_hover,
         );
-        COL_TEXT_MAIN
+        pal.text_main
     } else {
-        COL_TEXT_MUTED
+        pal.text_muted
     };
 
     deferred_icons.push(PendingIcon {
@@ -1778,22 +1882,22 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             mem_dc,
             &gear_r,
             s(6),
-            if gear_hov { COL_BG_SEL_FX_HOV } else { COL_BG_SEL_FX },
-            if gear_hov { COL_CYAN } else { COL_BORDER_FX },
+            if gear_hov { pal.bg_sel_fx_hov } else { pal.bg_sel_fx },
+            if gear_hov { pal.cyan } else { pal.border_fx },
         );
-        COL_CYAN
+        pal.cyan
     } else if gear_hov {
         draw_round_box(
             mem_dc,
             &gear_r,
             s(6),
-            COL_BG_TOPBTN_HOVER,
-            COL_BORDER_TOPBTN_HOVER,
+            pal.bg_topbtn_hover,
+            pal.border_topbtn_hover,
         );
-        COL_TEXT_MAIN
+        pal.text_main
     } else {
-        draw_round_box(mem_dc, &gear_r, s(6), rgb(24, 27, 36), COL_BORDER_SUBTLE);
-        COL_TEXT_MUTED
+        draw_round_box(mem_dc, &gear_r, s(6), pal.bg_topbtn_idle, pal.border_subtle);
+        pal.text_muted
     };
     deferred_icons.push(PendingIcon {
         cx: (gear_r.left + gear_r.right) / 2,
@@ -1838,21 +1942,21 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             &pill_r,
             s(6),
             if pill_hov {
-                COL_BG_TOPBTN_HOVER
+                pal.bg_topbtn_hover
             } else {
-                rgb(26, 30, 40)
+                pal.bg_topbtn_pill_idle
             },
             if pill_hov {
-                COL_BORDER_TOPBTN_HOVER
+                pal.border_topbtn_hover
             } else {
-                COL_BORDER_SUBTLE
+                pal.border_subtle
             },
         );
         draw_text_line(
             mem_dc,
             pill_txt,
             pill_r,
-            if pill_hov { COL_TEXT_MAIN } else { COL_TEXT_MUTED },
+            if pill_hov { pal.text_main } else { pal.text_muted },
             DT_CENTER,
         );
         new_hits.push(HitBox {
@@ -1906,6 +2010,13 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             "简体中文 (点击切换 English)".to_string()
         };
 
+        let theme_val = match (snap.is_light, snap.is_en) {
+            (false, false) => "深色模式 (点击切换浅色)".to_string(),
+            (true, false) => "浅色模式 (点击切换深色)".to_string(),
+            (false, true) => "Dark Mode (Click for Light)".to_string(),
+            (true, true) => "Light Mode (Click for Dark)".to_string(),
+        };
+
         let scope_val = match (snap.default_scope_str.as_str(), snap.is_en) {
             ("active", false) => "仅当前激活合成".to_string(),
             (_, false) => "全工程所有合成 (推荐)".to_string(),
@@ -1913,7 +2024,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             (_, true) => "All Comps in Project (Default)".to_string(),
         };
 
-        let settings_rows: [(&str, String, HitAction, bool, usize); 4] = [
+        let settings_rows: [(&str, String, HitAction, bool, usize); 5] = [
             (
                 if snap.is_en {
                     "Interface Language / 界面语言"
@@ -1927,6 +2038,17 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             ),
             (
                 if snap.is_en {
+                    "Appearance Theme / 外观主题"
+                } else {
+                    "外观主题 / Theme"
+                },
+                theme_val,
+                HitAction::ToggleTheme,
+                false,
+                1,
+            ),
+            (
+                if snap.is_en {
                     "Open FXSearch Shortcut (Click & Press Keys)"
                 } else {
                     "「添加效果 / 预设」呼出热键（点击后直接按键）"
@@ -1934,7 +2056,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 fx_key_display,
                 HitAction::StartRecordFxHotkey,
                 snap.recording_target == 1,
-                1,
+                2,
             ),
             (
                 if snap.is_en {
@@ -1945,7 +2067,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 used_key_display,
                 HitAction::StartRecordUsedHotkey,
                 snap.recording_target == 2,
-                2,
+                3,
             ),
             (
                 if snap.is_en {
@@ -1956,7 +2078,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 scope_val,
                 HitAction::ToggleDefaultScope,
                 false,
-                3,
+                4,
             ),
         ];
 
@@ -1973,18 +2095,18 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 &r,
                 s(6),
                 if is_rec {
-                    COL_BG_RECORDING
+                    pal.bg_recording
                 } else if is_s_hov {
-                    COL_BG_TOPBTN_HOVER
+                    pal.bg_topbtn_hover
                 } else {
-                    COL_BG_SEARCH
+                    pal.bg_search
                 },
                 if is_rec {
-                    COL_AMBER
+                    pal.amber
                 } else if is_s_hov {
-                    COL_BORDER_TOPBTN_HOVER
+                    pal.border_topbtn_hover
                 } else {
-                    COL_BORDER_SUBTLE
+                    pal.border_subtle
                 },
             );
             SelectObject(mem_dc, f_item as _);
@@ -1996,7 +2118,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                     right: r.right - s(210),
                     ..r
                 },
-                COL_TEXT_MAIN,
+                pal.text_main,
                 DT_LEFT,
             );
             SelectObject(mem_dc, f_bold as _);
@@ -2008,7 +2130,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                     right: r.right - s(12),
                     ..r
                 },
-                if is_rec { COL_AMBER } else { COL_CYAN },
+                if is_rec { pal.amber } else { pal.cyan },
                 DT_RIGHT,
             );
             new_hits.push(HitBox {
@@ -2029,17 +2151,17 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             right: pad_x + col_w,
             bottom: cur_y + s(32),
         };
-        let hov_rescan = snap.hover == HoverTarget::SettingsItem(4);
+        let hov_rescan = snap.hover == HoverTarget::SettingsItem(5);
         draw_round_box(
             mem_dc,
             &btn_rescan,
             s(6),
             if hov_rescan {
-                COL_BG_SEL_FX_HOV
+                pal.bg_sel_fx_hov
             } else {
-                COL_BG_SEL_FX
+                pal.bg_sel_fx
             },
-            if hov_rescan { COL_CYAN } else { COL_BORDER_FX },
+            if hov_rescan { pal.cyan } else { pal.border_fx },
         );
         SelectObject(mem_dc, f_bold as _);
         draw_text_line(
@@ -2050,7 +2172,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 "手动刷新列表"
             },
             btn_rescan,
-            COL_CYAN,
+            pal.cyan,
             DT_CENTER,
         );
         new_hits.push(HitBox {
@@ -2064,20 +2186,20 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             right: btn_rescan.right + gap + col_w,
             bottom: cur_y + s(32),
         };
-        let hov_dir = snap.hover == HoverTarget::SettingsItem(5);
+        let hov_dir = snap.hover == HoverTarget::SettingsItem(6);
         draw_round_box(
             mem_dc,
             &btn_dir,
             s(6),
             if hov_dir {
-                COL_BG_TOPBTN_HOVER
+                pal.bg_topbtn_hover
             } else {
-                COL_BG_SEARCH
+                pal.bg_search
             },
             if hov_dir {
-                COL_BORDER_TOPBTN_HOVER
+                pal.border_topbtn_hover
             } else {
-                COL_BORDER_SUBTLE
+                pal.border_subtle
             },
         );
         draw_text_line(
@@ -2088,7 +2210,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 "打开配置文件夹"
             },
             btn_dir,
-            COL_TEXT_MAIN,
+            pal.text_main,
             DT_CENTER,
         );
         new_hits.push(HitBox {
@@ -2102,20 +2224,20 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             right: width - pad_x,
             bottom: cur_y + s(32),
         };
-        let hov_chg = snap.hover == HoverTarget::SettingsItem(6);
+        let hov_chg = snap.hover == HoverTarget::SettingsItem(7);
         draw_round_box(
             mem_dc,
             &btn_change_dir,
             s(6),
             if hov_chg {
-                COL_BG_TOPBTN_HOVER
+                pal.bg_topbtn_hover
             } else {
-                COL_BG_SEARCH
+                pal.bg_search
             },
             if hov_chg {
-                COL_BORDER_TOPBTN_HOVER
+                pal.border_topbtn_hover
             } else {
-                COL_BORDER_SUBTLE
+                pal.border_subtle
             },
         );
         draw_text_line(
@@ -2126,7 +2248,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 "更改配置文件夹..."
             },
             btn_change_dir,
-            COL_TEXT_MAIN,
+            pal.text_main,
             DT_CENTER,
         );
         new_hits.push(HitBox {
@@ -2144,7 +2266,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 right: width - 1,
                 bottom: cur_y + search_h,
             },
-            COL_BG_SEARCH,
+            pal.bg_search,
         );
         fill_solid_rect(
             mem_dc,
@@ -2154,7 +2276,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 right: width - 1,
                 bottom: cur_y + search_h + 1,
             },
-            COL_BORDER_SUBTLE,
+            pal.border_subtle,
         );
 
         let prefix_r = RECT {
@@ -2165,16 +2287,16 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
         };
         SelectObject(mem_dc, f_badge as _);
         if snap.mode == ConsoleMode::ApplyFx {
-            draw_round_box(mem_dc, &prefix_r, s(5), rgb(2, 132, 199), COL_CYAN);
-            draw_text_line(mem_dc, "FX", prefix_r, COL_TEXT_MAIN, DT_CENTER);
+            draw_round_box(mem_dc, &prefix_r, s(5), pal.prefix_fx_bg, pal.cyan);
+            draw_text_line(mem_dc, "FX", prefix_r, pal.prefix_icon_fg, DT_CENTER);
         } else {
             // Left search badge in Used Effects mode: crisp `boxicons--target` vector icon!
-            draw_round_box(mem_dc, &prefix_r, s(5), rgb(124, 58, 237), COL_VIOLET);
+            draw_round_box(mem_dc, &prefix_r, s(5), pal.prefix_used_bg, pal.violet);
             deferred_icons.push(PendingIcon {
                 cx: (prefix_r.left + prefix_r.right) / 2,
                 cy: (prefix_r.top + prefix_r.bottom) / 2,
                 size: s(16),
-                col: COL_TEXT_MAIN,
+                col: pal.prefix_icon_fg,
                 sdf: sdf_boxicons_target,
             });
         }
@@ -2189,7 +2311,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 right: width - s(12),
                 bottom: cur_y + search_h,
             },
-            COL_TEXT_DIM,
+            pal.text_dim,
             DT_RIGHT,
         );
 
@@ -2203,7 +2325,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 right: width - 1,
                 bottom: cur_y + err_h,
             };
-            fill_solid_rect(mem_dc, &err_r, COL_RED_BG);
+            fill_solid_rect(mem_dc, &err_r, pal.red_bg);
             draw_text_line(
                 mem_dc,
                 &snap.toast_error,
@@ -2212,7 +2334,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                     right: width - s(12),
                     ..err_r
                 },
-                COL_RED_TEXT,
+                pal.red_text,
                 DT_LEFT,
             );
             cur_y += err_h;
@@ -2255,7 +2377,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                     right: width - s(16),
                     bottom: cur_y + s(56),
                 },
-                COL_TEXT_MUTED,
+                pal.text_muted,
                 DT_CENTER,
             );
         } else {
@@ -2285,9 +2407,9 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                             bottom: cur_y + row_h - s(2),
                         };
                         if *is_sel {
-                            draw_round_box(mem_dc, &row_r, s(7), COL_BG_SEL_FX, COL_BORDER_FX);
+                            draw_round_box(mem_dc, &row_r, s(7), pal.bg_sel_fx, pal.border_fx);
                         } else if *is_hov {
-                            draw_round_box(mem_dc, &row_r, s(7), COL_BG_HOVER, COL_BG_HOVER);
+                            draw_round_box(mem_dc, &row_r, s(7), pal.bg_hover, pal.bg_hover);
                         }
 
                         if *vis_pos < 9 {
@@ -2301,7 +2423,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                                     right: row_r.left + s(24),
                                     bottom: row_r.bottom,
                                 },
-                                if *is_sel { COL_CYAN } else { COL_TEXT_DIM },
+                                if *is_sel { pal.cyan } else { pal.text_dim },
                                 DT_CENTER,
                             );
                         }
@@ -2326,7 +2448,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                                 right: row_r.right - s(142),
                                 bottom: row_r.bottom,
                             },
-                            COL_TEXT_MAIN,
+                            pal.text_main,
                             DT_LEFT,
                         );
 
@@ -2340,7 +2462,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                                 right: row_r.right - s(32),
                                 bottom: row_r.bottom,
                             },
-                            COL_TEXT_DIM,
+                            pal.text_dim,
                             DT_RIGHT,
                         );
 
@@ -2355,7 +2477,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                             mem_dc,
                             if *starred { "★" } else { "☆" },
                             star_r,
-                            if *starred { COL_AMBER } else { COL_TEXT_DIM },
+                            if *starred { pal.amber } else { pal.text_dim },
                             DT_CENTER,
                         );
                         new_hits.push(HitBox {
@@ -2385,9 +2507,9 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                             bottom: cur_y + row_h - s(2),
                         };
                         if *is_sel {
-                            draw_round_box(mem_dc, &row_r, s(7), COL_BG_SEL_USED, COL_BORDER_USED);
+                            draw_round_box(mem_dc, &row_r, s(7), pal.bg_sel_used, pal.border_used);
                         } else if *is_hov {
-                            draw_round_box(mem_dc, &row_r, s(7), COL_BG_HOVER, COL_BG_HOVER);
+                            draw_round_box(mem_dc, &row_r, s(7), pal.bg_hover, pal.bg_hover);
                         }
 
                         if *vis_pos < 9 {
@@ -2401,7 +2523,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                                     right: row_r.left + s(24),
                                     bottom: row_r.bottom,
                                 },
-                                if *is_sel { COL_VIOLET } else { COL_TEXT_DIM },
+                                if *is_sel { pal.violet } else { pal.text_dim },
                                 DT_CENTER,
                             );
                         }
@@ -2413,9 +2535,9 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                             bottom: row_r.top + s(18),
                         };
                         let dot_col = if *effect_enabled {
-                            COL_GREEN
+                            pal.green
                         } else {
-                            COL_TEXT_DIM
+                            pal.text_dim
                         };
                         draw_round_box(mem_dc, &dot_r, s(4), dot_col, dot_col);
 
@@ -2430,9 +2552,9 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                                 bottom: row_r.top + s(23),
                             },
                             if *effect_enabled {
-                                COL_TEXT_MAIN
+                                pal.text_main
                             } else {
-                                COL_TEXT_MUTED
+                                pal.text_muted
                             },
                             DT_LEFT,
                         );
@@ -2456,9 +2578,9 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                                 bottom: row_r.bottom - s(2),
                             },
                             if *is_active_comp {
-                                COL_CYAN
+                                pal.cyan
                             } else {
-                                COL_TEXT_MUTED
+                                pal.text_muted
                             },
                             DT_LEFT,
                         );
@@ -2472,7 +2594,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                                 right: row_r.right - s(10),
                                 bottom: row_r.bottom,
                             },
-                            COL_TEXT_DIM,
+                            pal.text_dim,
                             DT_RIGHT,
                         );
 
@@ -2497,7 +2619,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                     right: width - s(4),
                     bottom: track_bottom,
                 };
-                draw_round_box(mem_dc, &track_r, s(4), COL_SCROLL_TRACK, COL_SCROLL_TRACK);
+                draw_round_box(mem_dc, &track_r, s(4), pal.scroll_track, pal.scroll_track);
 
                 let max_scroll = snap.total_filtered.saturating_sub(MAX_VISIBLE_ROWS).max(1);
                 let thumb_h = ((track_h as usize * MAX_VISIBLE_ROWS) / snap.total_filtered)
@@ -2517,9 +2639,9 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 let sb_active =
                     snap.dragging_scrollbar || snap.hover == HoverTarget::ScrollbarThumb;
                 let thumb_col = if sb_active {
-                    COL_SCROLL_THUMB_ACTIVE
+                    pal.scroll_thumb_active
                 } else {
-                    COL_SCROLL_THUMB
+                    pal.scroll_thumb
                 };
                 draw_round_box(mem_dc, &thumb_r, s(4), thumb_col, thumb_col);
 
@@ -2558,7 +2680,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
         right: width - 1,
         bottom: height - 1,
     };
-    fill_solid_rect(mem_dc, &footer_r, COL_BG_FOOTER);
+    fill_solid_rect(mem_dc, &footer_r, pal.bg_footer);
     fill_solid_rect(
         mem_dc,
         &RECT {
@@ -2567,7 +2689,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             right: width - 1,
             bottom: footer_r.top,
         },
-        COL_BORDER_SUBTLE,
+        pal.border_subtle,
     );
 
     SelectObject(mem_dc, f_small as _);
@@ -2599,7 +2721,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             right: width - s(12),
             ..footer_r
         },
-        COL_TEXT_DIM,
+        pal.text_dim,
         DT_LEFT,
     );
 
@@ -2758,12 +2880,13 @@ fn map_hit_to_hover(act: HitAction) -> HoverTarget {
         HitAction::ScrollbarThumb | HitAction::ScrollbarTrack => HoverTarget::ScrollbarThumb,
         HitAction::RowClick(pos) | HitAction::StarClick(pos) => HoverTarget::Row(pos),
         HitAction::ToggleLanguage => HoverTarget::SettingsItem(0),
-        HitAction::StartRecordFxHotkey => HoverTarget::SettingsItem(1),
-        HitAction::StartRecordUsedHotkey => HoverTarget::SettingsItem(2),
-        HitAction::ToggleDefaultScope => HoverTarget::SettingsItem(3),
-        HitAction::RescanCatalog => HoverTarget::SettingsItem(4),
-        HitAction::OpenConfigFolder => HoverTarget::SettingsItem(5),
-        HitAction::ChangeConfigFolder => HoverTarget::SettingsItem(6),
+        HitAction::ToggleTheme => HoverTarget::SettingsItem(1),
+        HitAction::StartRecordFxHotkey => HoverTarget::SettingsItem(2),
+        HitAction::StartRecordUsedHotkey => HoverTarget::SettingsItem(3),
+        HitAction::ToggleDefaultScope => HoverTarget::SettingsItem(4),
+        HitAction::RescanCatalog => HoverTarget::SettingsItem(5),
+        HitAction::OpenConfigFolder => HoverTarget::SettingsItem(6),
+        HitAction::ChangeConfigFolder => HoverTarget::SettingsItem(7),
         HitAction::DragHeader => HoverTarget::None,
     }
 }
@@ -2857,9 +2980,15 @@ unsafe extern "system" fn popup_wnd_proc(
 
             WM_CTLCOLOREDIT => {
                 let hdc = wparam as HDC;
-                SetBkColor(hdc, COL_BG_SEARCH);
-                SetTextColor(hdc, COL_TEXT_MAIN);
-                SEARCH_BG_BRUSH_ATOMIC.load(Ordering::SeqCst)
+                let is_light = IS_LIGHT_THEME_ATOMIC.load(Ordering::SeqCst);
+                let pal = theme_palette(is_light);
+                SetBkColor(hdc, pal.bg_search);
+                SetTextColor(hdc, pal.text_main);
+                if is_light {
+                    SEARCH_BG_BRUSH_LIGHT_ATOMIC.load(Ordering::SeqCst)
+                } else {
+                    SEARCH_BG_BRUSH_DARK_ATOMIC.load(Ordering::SeqCst)
+                }
             }
 
             WM_COMMAND => {
@@ -2987,6 +3116,7 @@ unsafe extern "system" fn popup_wnd_proc(
                                 | HitAction::StarClick(_)
                                 | HitAction::RowClick(_)
                                 | HitAction::ToggleLanguage
+                                | HitAction::ToggleTheme
                                 | HitAction::StartRecordFxHotkey
                                 | HitAction::StartRecordUsedHotkey
                                 | HitAction::ToggleDefaultScope
@@ -3135,6 +3265,23 @@ unsafe extern "system" fn popup_wnd_proc(
                             });
                             InvalidateRect(hwnd, null(), 0);
                         }
+                        HitAction::ToggleTheme => {
+                            clear_recording_target();
+                            with_ui(|st| {
+                                let next_light = st.settings.theme != "light";
+                                st.settings.theme = if next_light {
+                                    "light".to_string()
+                                } else {
+                                    "dark".to_string()
+                                };
+                                IS_LIGHT_THEME_ATOMIC.store(next_light, Ordering::SeqCst);
+                                save_settings(&st.settings);
+                            });
+                            if !edit_hwnd.is_null() {
+                                InvalidateRect(edit_hwnd, null(), 1);
+                            }
+                            InvalidateRect(hwnd, null(), 0);
+                        }
                         HitAction::StartRecordFxHotkey => {
                             let cur = get_recording_target();
                             RECORDING_TARGET.store(if cur == 1 { 0 } else { 1 }, Ordering::SeqCst);
@@ -3171,10 +3318,12 @@ unsafe extern "system" fn popup_wnd_proc(
                             })
                             .unwrap_or_default();
                             let _ = try_sync_effects_on_idle();
+                            let cur_stamp = compute_presets_dir_stamp(&dirs);
                             let scanned = scan_all_presets(&dirs);
                             with_ui(|st| {
                                 st.presets = scanned;
                                 st.presets_scanned = true;
+                                st.presets_dir_stamp = cur_stamp;
                                 st.catalog = build_catalog(&st.effects, &st.presets, &st.settings);
                                 recompute_filtered(st);
                             });
@@ -3193,6 +3342,10 @@ unsafe extern "system" fn popup_wnd_proc(
                                     let loaded_usage = load_usage();
                                     with_ui(|st| {
                                         st.settings = loaded_settings;
+                                        IS_LIGHT_THEME_ATOMIC.store(
+                                            st.settings.theme == "light",
+                                            Ordering::SeqCst,
+                                        );
                                         st.fx_shortcut = parse_shortcut(&st.settings.hotkey_fx);
                                         st.used_shortcut = parse_shortcut(&st.settings.hotkey_used);
                                         sync_shared_shortcuts(st.fx_shortcut, st.used_shortcut);
@@ -3343,6 +3496,24 @@ mod tests {
             let hdc2 = GetDC(popup);
             paint_popup(popup, hdc2);
             ReleaseDC(popup, hdc2);
+
+            // Open Settings, verify Light Mode painting across modes, then restore original theme
+            switch_mode_inline(ConsoleMode::Settings, false);
+            let orig_theme = with_ui(|s| s.settings.theme.clone()).unwrap_or_else(|| "dark".to_string());
+            with_ui(|s| {
+                s.settings.theme = "light".to_string();
+            });
+            IS_LIGHT_THEME_ATOMIC.store(true, Ordering::SeqCst);
+            for m in [ConsoleMode::Settings, ConsoleMode::ApplyFx, ConsoleMode::UsedEffects] {
+                switch_mode_inline(m, false);
+                let hdc_l = GetDC(popup);
+                paint_popup(popup, hdc_l);
+                ReleaseDC(popup, hdc_l);
+            }
+            with_ui(|s| {
+                s.settings.theme = orig_theme.clone();
+            });
+            IS_LIGHT_THEME_ATOMIC.store(orig_theme == "light", Ordering::SeqCst);
 
             // Open Settings & press Esc -> must return to ApplyFx cleanly without script call
             switch_mode_inline(ConsoleMode::Settings, false);
