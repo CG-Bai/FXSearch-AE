@@ -200,7 +200,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=../Cargo.toml");
-    println!("cargo:rerun-if-changed=../FXLab/FXSearch.aex");
+    println!("cargo:rerun-if-changed=../target/release/fx_search.dll");
     println!("cargo:rerun-if-changed=../src/FXSearch.jsx");
 
     let pkg_ver = env!("CARGO_PKG_VERSION");

@@ -54,7 +54,7 @@ const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
 
 const EMBEDDED_AEX: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../FXLab/FXSearch.aex"
+    "/../target/release/fx_search.dll"
 ));
 const EMBEDDED_JSX: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),

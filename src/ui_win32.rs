@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::f32::consts::PI;
 use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
@@ -17,8 +18,8 @@ use windows_sys::Win32::Graphics::Dwm::{
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontW, CreatePen,
     CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GdiFlush,
-    GetMonitorInfoW, InvalidateRect, MonitorFromPoint, RoundRect, SelectObject, SetBkColor,
-    SetBkMode, SetTextColor, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY,
+    GetMonitorInfoW, InvalidateRect, LineTo, MonitorFromPoint, MoveToEx, RoundRect, SelectObject,
+    SetBkColor, SetBkMode, SetTextColor, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY,
     CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER,
     DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, FF_DONTCARE, HDC,
     HFONT, MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID,
@@ -29,8 +30,8 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE,
-    TRACKMOUSEEVENT, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN,
-    VK_SPACE, VK_TAB, VK_UP,
+    TRACKMOUSEEVENT, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_MENU, VK_NEXT, VK_PRIOR,
+    VK_RETURN, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::Shell::{
     SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW,
@@ -71,6 +72,7 @@ pub const WM_APP_OPEN_SETTINGS: u32 = WM_APP + 16;
 
 const BASE_WIDTH: i32 = 600;
 const MAX_VISIBLE_ROWS: usize = 8;
+const PLUGIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
@@ -104,6 +106,7 @@ struct ThemePalette {
     violet: COLORREF,
     amber: COLORREF,
     green: COLORREF,
+    green_bg: COLORREF,
     red_bg: COLORREF,
     red_text: COLORREF,
     badge_fx_bg: COLORREF,
@@ -142,6 +145,7 @@ const DARK_THEME: ThemePalette = ThemePalette {
     violet: rgb(196, 181, 253),
     amber: rgb(251, 191, 36),
     green: rgb(52, 211, 153),
+    green_bg: rgb(18, 54, 44),
     red_bg: rgb(72, 26, 30),
     red_text: rgb(252, 165, 165),
     badge_fx_bg: rgb(18, 48, 70),
@@ -180,6 +184,7 @@ const LIGHT_THEME: ThemePalette = ThemePalette {
     violet: rgb(109, 40, 217),
     amber: rgb(180, 83, 9),
     green: rgb(5, 150, 105),
+    green_bg: rgb(209, 250, 229),
     red_bg: rgb(254, 226, 226),
     red_text: rgb(185, 28, 28),
     badge_fx_bg: rgb(224, 242, 254),
@@ -413,6 +418,13 @@ enum HitAction {
     ScrollbarThumb,
     RowClick(usize),
     StarClick(usize),
+    ToggleUsedCheck(usize),
+    ToggleSelectAllUsed,
+    ClearSelectedUsed,
+    DeleteUsedEffects,
+    StartReplaceUsed,
+    SwitchReplaceSourceMode,
+    CancelReplace,
     ToggleLanguage,
     ToggleTheme,
     StartRecordFxHotkey,
@@ -439,6 +451,13 @@ enum HoverTarget {
     SettingsBtn,
     ScrollbarThumb,
     Row(usize),
+    UsedCheck(usize),
+    BatchSelectAll,
+    BatchClear,
+    BatchDelete,
+    BatchReplace,
+    SwitchReplaceSourceMode,
+    CancelReplace,
     SettingsItem(usize),
 }
 
@@ -488,17 +507,24 @@ struct UiState {
     active_comp_name: String,
     selected_layer_count: i32,
     toast_error: String,
+    toast_info: String,
 
     query: String,
     filtered_indices: Vec<usize>,
     selected_pos: usize,
     scroll_offset: usize,
+    checked_used: HashSet<usize>,
+    replace_targets: Vec<RawUsedEffect>,
+    saved_used_query: String,
     hover: HoverTarget,
     tracking_mouse_leave: bool,
 
-    // Scrollbar drag state
+    // Scrollbar & checkbox drag state
     dragging_scrollbar: bool,
     drag_grab_offset_y: i32,
+    dragging_used_check: bool,
+    drag_check_target_state: bool,
+    drag_check_last_vis: Option<usize>,
     sb_track_top: i32,
     sb_track_h: i32,
     sb_thumb_h: i32,
@@ -578,6 +604,87 @@ unsafe fn measure_text_width(hdc: HDC, text: &str) -> i32 {
 // ============================================================================
 // High-precision 4x4 Supersampled Vector SDF Icon Renderers (Target & Gear)
 // ============================================================================
+
+/// Helper: distance from point (px, py) to line segment (ax, ay)-(bx, by).
+#[inline]
+fn sdf_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let pax = px - ax;
+    let pay = py - ay;
+    let bax = bx - ax;
+    let bay = by - ay;
+    let denom = (bax * bax + bay * bay).max(1e-6);
+    let h = ((pax * bax + pay * bay) / denom).clamp(0.0, 1.0);
+    let dx = pax - bax * h;
+    let dy = pay - bay * h;
+    (dx * dx + dy * dy).sqrt()
+}
+
+/// Evaluate SDF of `search.svg` (clean outlined magnifying glass) in [-0.5, 0.5]^2.
+#[inline]
+fn sdf_search_icon(nx: f32, ny: f32) -> f32 {
+    let cx = -0.075f32;
+    let cy = -0.075f32;
+    let r = ((nx - cx).powi(2) + (ny - cy).powi(2)).sqrt();
+    let d_lens = (r - 0.255).abs() - 0.052;
+    let d_handle = sdf_segment(nx, ny, 0.115, 0.115, 0.365, 0.365) - 0.054;
+    d_lens.min(d_handle)
+}
+
+/// Helper: 4-point sparkle star centered at (cx, cy) with arm length `rad`.
+#[inline]
+fn sdf_sparkle4(nx: f32, ny: f32, cx: f32, cy: f32, rad: f32) -> f32 {
+    let ax = (nx - cx).abs();
+    let ay = (ny - cy).abs();
+    // Pinch diamond into a crisp 4-point sparkle with curved concave sides
+    let d_horiz = sdf_segment(ax, ay, 0.0, 0.0, rad, 0.0) - (0.036 * (1.0 - (ax / rad).min(1.0) * 0.55));
+    let d_vert = sdf_segment(ax, ay, 0.0, 0.0, 0.0, rad) - (0.036 * (1.0 - (ay / rad).min(1.0) * 0.55));
+    let d_core = (ax * ax + ay * ay).sqrt() - (rad * 0.30);
+    d_horiz.min(d_vert).min(d_core)
+}
+
+/// Evaluate SDF of `pencil.svg` (outlined diagonal pencil + two 4-point sparkles) in [-0.5, 0.5]^2.
+#[inline]
+fn sdf_sparkle_pencil(nx: f32, ny: f32) -> f32 {
+    // Rotate into pencil-local frame: u along shaft (bottom-left -> top-right), v perpendicular
+    let inv_sqrt2 = 0.70710678f32;
+    let u = (nx - ny) * inv_sqrt2;
+    let v = (nx + ny) * inv_sqrt2;
+    let av = v.abs();
+
+    // Outlined diagonal pencil silhouette (nib at u=-0.43, barrel u=-0.16..0.28, rounded cap u=0.28)
+    let half_w = 0.105f32;
+    let d_cap = ((u - 0.28).powi(2) + v * v).sqrt() - half_w;
+    let d_barrel = {
+        let qx = (u - 0.06).abs() - 0.22;
+        let qy = av - half_w;
+        (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0)
+    };
+    // Tapered triangular nib from u=-0.16 (|v|=half_w) to tip u=-0.43 (v=0)
+    let d_nib = {
+        let t = ((u - (-0.43)) / 0.27).clamp(0.0, 1.0);
+        let max_v = t * half_w;
+        if u < -0.43 {
+            ((u + 0.43).powi(2) + v * v).sqrt()
+        } else if u > -0.16 {
+            ((u + 0.16).powi(2) + (av - half_w).max(0.0).powi(2)).sqrt()
+        } else {
+            // Distance to slanted edge of the nib
+            let e_len = (0.27f32 * 0.27 + half_w * half_w).sqrt();
+            let signed_edge = (av - max_v) * (0.27 / e_len);
+            signed_edge
+        }
+    };
+    let d_solid = d_cap.min(d_barrel).min(d_nib);
+    let d_outline = d_solid.abs() - 0.036;
+    // Collar line near the top-right eraser end
+    let d_collar = sdf_segment(u, av, 0.18, 0.0, 0.18, half_w) - 0.032;
+
+    // Two 4-point sparkles: top-left & bottom-right
+    let d_sp1 = sdf_sparkle4(nx, ny, -0.28, -0.26, 0.135);
+    let d_sp2 = sdf_sparkle4(nx, ny, 0.28, 0.26, 0.135);
+
+    d_outline.min(d_collar).min(d_sp1).min(d_sp2)
+}
 
 /// Evaluate SDF of `boxicons--target.svg` (outer ring + 4 cardinal ticks + solid center bullseye) in [-0.5, 0.5]^2.
 #[inline]
@@ -787,14 +894,21 @@ pub unsafe fn ensure_ui_initialized() {
         active_comp_name: String::new(),
         selected_layer_count: 0,
         toast_error: String::new(),
+        toast_info: String::new(),
         query: String::new(),
         filtered_indices: Vec::new(),
         selected_pos: 0,
         scroll_offset: 0,
+        checked_used: HashSet::new(),
+        replace_targets: Vec::new(),
+        saved_used_query: String::new(),
         hover: HoverTarget::None,
         tracking_mouse_leave: false,
         dragging_scrollbar: false,
         drag_grab_offset_y: 0,
+        dragging_used_check: false,
+        drag_check_target_state: true,
+        drag_check_last_vis: None,
         sb_track_top: 0,
         sb_track_h: 1,
         sb_thumb_h: 1,
@@ -889,30 +1003,58 @@ pub unsafe fn ensure_ui_initialized() {
 fn compute_desired_logical_height(st: &UiState) -> i32 {
     let top_h = 38;
     let footer_h = 28;
-    let toast_h = if st.toast_error.is_empty() { 0 } else { 28 };
+    let toast_h = if !st.toast_error.is_empty() || !st.toast_info.is_empty() {
+        28
+    } else {
+        0
+    };
 
     if st.mode == ConsoleMode::Settings {
         return top_h + 252 + footer_h;
     }
 
     let search_h = 46;
+    let subbar_h = if !st.replace_targets.is_empty() && st.mode != ConsoleMode::Settings {
+        30
+    } else if st.mode == ConsoleMode::UsedEffects && !st.filtered_indices.is_empty() {
+        32
+    } else {
+        0
+    };
     let row_h = if st.mode == ConsoleMode::ApplyFx { 38 } else { 46 };
     let visible_rows = st.filtered_indices.len().clamp(1, MAX_VISIBLE_ROWS) as i32;
     let list_pad = 10;
     let empty_extra = if st.filtered_indices.is_empty() { 26 } else { 0 };
 
-    top_h + search_h + toast_h + list_pad + visible_rows * row_h + empty_extra + footer_h
+    top_h + search_h + subbar_h + toast_h + list_pad + visible_rows * row_h + empty_extra + footer_h
+}
+
+fn is_in_replace_targets(u: &RawUsedEffect, targets: &[RawUsedEffect]) -> bool {
+    targets.iter().any(|t| {
+        t.comp_id == u.comp_id
+            && t.layer_index == u.layer_index
+            && t.effect_index == u.effect_index
+    })
 }
 
 fn recompute_filtered(st: &mut UiState) {
     match st.mode {
         ConsoleMode::ApplyFx => {
+            // Allow BOTH plugin effects AND .ffx presets (including User Presets!) in normal and Replace modes
             st.filtered_indices =
                 filter_catalog(&st.catalog, &st.query, st.fx_filter, &st.usage);
         }
         ConsoleMode::UsedEffects => {
-            st.filtered_indices =
-                filter_used_effects(&st.used_effects, &st.query, st.used_scope);
+            let mut list = filter_used_effects(&st.used_effects, &st.query, st.used_scope);
+            if !st.replace_targets.is_empty() {
+                list.retain(|&idx| {
+                    st.used_effects
+                        .get(idx)
+                        .map(|item| !is_in_replace_targets(&item.raw, &st.replace_targets))
+                        .unwrap_or(false)
+                });
+            }
+            st.filtered_indices = list;
         }
         ConsoleMode::Settings => {
             st.filtered_indices.clear();
@@ -982,6 +1124,7 @@ fn sync_data_outside_borrow(mode: ConsoleMode, query_ae_host: bool) {
                 with_ui(|st| {
                     st.active_comp_name = comp_name;
                     st.used_effects = enriched;
+                    st.checked_used.clear();
                 });
             }
             Err(err) => {
@@ -1154,11 +1297,17 @@ pub unsafe fn open_popup_in_mode(target_mode: ConsoleMode, toggle_if_same: bool)
     with_ui(|st| {
         st.mode = target_mode;
         st.toast_error.clear();
+        st.toast_info.clear();
         st.query.clear();
         st.selected_pos = 0;
         st.scroll_offset = 0;
+        st.checked_used.clear();
+        st.replace_targets.clear();
+        st.saved_used_query.clear();
         st.hover = HoverTarget::None;
         st.dragging_scrollbar = false;
+        st.dragging_used_check = false;
+        st.drag_check_last_vis = None;
         if target_mode == ConsoleMode::UsedEffects {
             st.used_scope = if st.settings.default_used_scope == "active" {
                 UsedScope::ActiveComp
@@ -1179,7 +1328,11 @@ pub unsafe fn open_popup_in_mode(target_mode: ConsoleMode, toggle_if_same: bool)
 
 pub unsafe fn hide_popup_and_focus_ae() {
     clear_recording_target();
-    with_ui(|st| st.dragging_scrollbar = false);
+    with_ui(|st| {
+        st.dragging_scrollbar = false;
+        st.dragging_used_check = false;
+        st.drag_check_last_vis = None;
+    });
     POPUP_VISIBLE.store(false, Ordering::SeqCst);
     let popup = get_popup_hwnd();
     if !popup.is_null() {
@@ -1193,7 +1346,11 @@ pub unsafe fn hide_popup_and_focus_ae() {
 
 unsafe fn hide_popup_without_stealing_click() {
     clear_recording_target();
-    with_ui(|st| st.dragging_scrollbar = false);
+    with_ui(|st| {
+        st.dragging_scrollbar = false;
+        st.dragging_used_check = false;
+        st.drag_check_last_vis = None;
+    });
     POPUP_VISIBLE.store(false, Ordering::SeqCst);
     let popup = get_popup_hwnd();
     if !popup.is_null() {
@@ -1206,9 +1363,13 @@ unsafe fn switch_mode_inline(new_mode: ConsoleMode, query_ae_host: bool) {
     with_ui(|st| {
         st.mode = new_mode;
         st.toast_error.clear();
+        st.toast_info.clear();
+        st.replace_targets.clear();
         st.selected_pos = 0;
         st.scroll_offset = 0;
         st.dragging_scrollbar = false;
+        st.dragging_used_check = false;
+        st.drag_check_last_vis = None;
     });
 
     sync_data_outside_borrow(new_mode, query_ae_host);
@@ -1247,6 +1408,317 @@ fn localize_error(raw: &str, is_en: bool) -> String {
     }
 }
 
+unsafe fn toggle_select_all_used_filtered() {
+    with_ui(|st| {
+        if st.mode != ConsoleMode::UsedEffects || st.filtered_indices.is_empty() {
+            return;
+        }
+        let all_checked = st
+            .filtered_indices
+            .iter()
+            .all(|idx| st.checked_used.contains(idx));
+        if all_checked {
+            for idx in &st.filtered_indices {
+                st.checked_used.remove(idx);
+            }
+        } else {
+            for &idx in &st.filtered_indices {
+                st.checked_used.insert(idx);
+            }
+        }
+        st.toast_error.clear();
+        st.toast_info.clear();
+    });
+    InvalidateRect(get_popup_hwnd(), null(), 0);
+}
+
+unsafe fn clear_selected_used() {
+    with_ui(|st| {
+        st.checked_used.clear();
+        st.toast_error.clear();
+        st.toast_info.clear();
+    });
+    InvalidateRect(get_popup_hwnd(), null(), 0);
+}
+
+unsafe fn execute_delete_used() {
+    let targets: Vec<RawUsedEffect> = with_ui(|st| {
+        if st.mode != ConsoleMode::UsedEffects || !st.replace_targets.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        if !st.checked_used.is_empty() {
+            for (idx, item) in st.used_effects.iter().enumerate() {
+                if st.checked_used.contains(&idx) {
+                    out.push(item.raw.clone());
+                }
+            }
+        } else if let Some(&data_idx) = st.filtered_indices.get(st.selected_pos) {
+            if let Some(item) = st.used_effects.get(data_idx) {
+                out.push(item.raw.clone());
+            }
+        }
+        out
+    })
+    .unwrap_or_default();
+
+    if targets.is_empty() {
+        return;
+    }
+
+    let res = dispatch_ae_script(
+        "deleteUsedEffects",
+        json!({
+            "targets": serialize_replace_targets(&targets)
+        }),
+    );
+
+    match res {
+        Ok(val) if val.get("ok").and_then(|v| v.as_bool()) == Some(true) => {
+            let deleted = val
+                .get("deletedCount")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(targets.len() as u64);
+            let failed = val.get("failedCount").and_then(|v| v.as_u64()).unwrap_or(0);
+            let is_en = with_ui(|st| {
+                st.checked_used.clear();
+                st.toast_error.clear();
+                st.settings.language == "en"
+            })
+            .unwrap_or(false);
+
+            sync_data_outside_borrow(ConsoleMode::UsedEffects, true);
+
+            let info_msg = if is_en {
+                if failed > 0 {
+                    format!(
+                        "Deleted {} effect(s) ({} skipped) · Ctrl+Z to undo",
+                        deleted, failed
+                    )
+                } else {
+                    format!("Deleted {} effect(s) · Ctrl+Z to undo", deleted)
+                }
+            } else if failed > 0 {
+                format!(
+                    "已删除 {} 个效果（{} 个跳过）· 按 Ctrl+Z 可一键撤销",
+                    deleted, failed
+                )
+            } else {
+                format!("已删除 {} 个效果 · 按 Ctrl+Z 可一键撤销", deleted)
+            };
+
+            with_ui(|st| {
+                st.toast_info = info_msg;
+                recompute_filtered(st);
+            });
+            apply_window_layout(false);
+            let edit_hwnd = EDIT_HWND_ATOMIC.load(Ordering::SeqCst) as HWND;
+            if !edit_hwnd.is_null() {
+                let _ = SetFocus(edit_hwnd);
+            }
+        }
+        Ok(val) => {
+            let msg = val
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("删除效果失败")
+                .to_string();
+            show_inline_error(&msg);
+        }
+        Err(err) => show_inline_error(&err),
+    }
+}
+
+unsafe fn start_replace_picker() {
+    let started = with_ui(|st| {
+        if st.mode != ConsoleMode::UsedEffects {
+            return false;
+        }
+        let mut targets: Vec<RawUsedEffect> = Vec::new();
+        if !st.checked_used.is_empty() {
+            for (idx, item) in st.used_effects.iter().enumerate() {
+                if st.checked_used.contains(&idx) {
+                    targets.push(item.raw.clone());
+                }
+            }
+        } else if let Some(&data_idx) = st.filtered_indices.get(st.selected_pos) {
+            if let Some(item) = st.used_effects.get(data_idx) {
+                targets.push(item.raw.clone());
+            }
+        }
+        if targets.is_empty() {
+            return false;
+        }
+        st.saved_used_query = st.query.clone();
+        st.replace_targets = targets;
+        st.mode = ConsoleMode::ApplyFx;
+        st.query.clear();
+        st.toast_error.clear();
+        st.toast_info.clear();
+        st.selected_pos = 0;
+        st.scroll_offset = 0;
+        st.hover = HoverTarget::None;
+        recompute_filtered(st);
+        true
+    })
+    .unwrap_or(false);
+
+    if started {
+        set_edit_text_silently("");
+        apply_window_layout(false);
+        let edit_hwnd = EDIT_HWND_ATOMIC.load(Ordering::SeqCst) as HWND;
+        if !edit_hwnd.is_null() {
+            let _ = SetFocus(edit_hwnd);
+        }
+    }
+}
+
+unsafe fn switch_replace_source_mode(target_mode: ConsoleMode) {
+    let switched = with_ui(|st| {
+        if st.replace_targets.is_empty() {
+            return false;
+        }
+        st.mode = target_mode;
+        st.query.clear();
+        st.toast_error.clear();
+        st.toast_info.clear();
+        st.selected_pos = 0;
+        st.scroll_offset = 0;
+        st.hover = HoverTarget::None;
+        recompute_filtered(st);
+        true
+    })
+    .unwrap_or(false);
+
+    if switched {
+        set_edit_text_silently("");
+        apply_window_layout(false);
+        let edit_hwnd = EDIT_HWND_ATOMIC.load(Ordering::SeqCst) as HWND;
+        if !edit_hwnd.is_null() {
+            let _ = SetFocus(edit_hwnd);
+        }
+    }
+}
+
+unsafe fn cancel_replace_picker() {
+    let restored_query = with_ui(|st| {
+        st.replace_targets.clear();
+        st.mode = ConsoleMode::UsedEffects;
+        let q = st.saved_used_query.clone();
+        st.query = q.clone();
+        st.toast_error.clear();
+        st.toast_info.clear();
+        st.selected_pos = 0;
+        st.scroll_offset = 0;
+        st.hover = HoverTarget::None;
+        recompute_filtered(st);
+        q
+    })
+    .unwrap_or_default();
+
+    set_edit_text_silently(&restored_query);
+    apply_window_layout(false);
+    let edit_hwnd = EDIT_HWND_ATOMIC.load(Ordering::SeqCst) as HWND;
+    if !edit_hwnd.is_null() {
+        let _ = SetFocus(edit_hwnd);
+    }
+}
+
+unsafe fn finish_replace_result(
+    res: Result<serde_json::Value, String>,
+    record_id: Option<String>,
+    display_name: &str,
+    target_count: usize,
+) {
+    match res {
+        Ok(val) if val.get("ok").and_then(|v| v.as_bool()) == Some(true) => {
+            let replaced = val
+                .get("replacedCount")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(target_count as u64);
+            let failed = val.get("failedCount").and_then(|v| v.as_u64()).unwrap_or(0);
+            let is_en = with_ui(|st| {
+                if let Some(ref id) = record_id {
+                    st.usage.record_use(id);
+                    save_usage(&st.usage);
+                }
+                st.replace_targets.clear();
+                st.checked_used.clear();
+                st.saved_used_query.clear();
+                st.mode = ConsoleMode::UsedEffects;
+                st.query.clear();
+                st.selected_pos = 0;
+                st.scroll_offset = 0;
+                st.toast_error.clear();
+                st.settings.language == "en"
+            })
+            .unwrap_or(false);
+
+            set_edit_text_silently("");
+            sync_data_outside_borrow(ConsoleMode::UsedEffects, true);
+
+            let info_msg = if is_en {
+                if failed > 0 {
+                    format!(
+                        "Replaced {} effect(s) with {} ({} skipped) · Ctrl+Z to undo",
+                        replaced, display_name, failed
+                    )
+                } else {
+                    format!(
+                        "Replaced {} effect(s) with {} · Ctrl+Z to undo",
+                        replaced, display_name
+                    )
+                }
+            } else if failed > 0 {
+                format!(
+                    "已将 {} 个效果替换为 {}（{} 个跳过）· 按 Ctrl+Z 可撤销",
+                    replaced, display_name, failed
+                )
+            } else {
+                format!(
+                    "已将 {} 个效果替换为 {} · 按 Ctrl+Z 可一键撤销",
+                    replaced, display_name
+                )
+            };
+
+            with_ui(|st| {
+                st.toast_info = info_msg;
+                recompute_filtered(st);
+            });
+            apply_window_layout(false);
+            let edit_hwnd = EDIT_HWND_ATOMIC.load(Ordering::SeqCst) as HWND;
+            if !edit_hwnd.is_null() {
+                let _ = SetFocus(edit_hwnd);
+            }
+        }
+        Ok(val) => {
+            let msg = val
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("替换效果失败")
+                .to_string();
+            show_inline_error(&msg);
+        }
+        Err(err) => show_inline_error(&err),
+    }
+}
+
+fn serialize_replace_targets(targets: &[RawUsedEffect]) -> Vec<serde_json::Value> {
+    targets
+        .iter()
+        .map(|t| {
+            json!({
+                "compId": t.comp_id,
+                "compName": t.comp_name,
+                "layerIndex": t.layer_index,
+                "effectIndex": t.effect_index,
+                "matchName": t.match_name,
+                "effectName": t.effect_name
+            })
+        })
+        .collect()
+}
+
 unsafe fn execute_selected(alt_held: bool) {
     enum PendingExec {
         ApplyEffect {
@@ -1254,6 +1726,22 @@ unsafe fn execute_selected(alt_held: bool) {
             name: String,
             match_name: String,
             force_adj: bool,
+        },
+        ReplaceWithEffect {
+            id: String,
+            name: String,
+            match_name: String,
+            targets: Vec<RawUsedEffect>,
+        },
+        ReplaceWithPreset {
+            id: String,
+            name: String,
+            file_path: String,
+            targets: Vec<RawUsedEffect>,
+        },
+        ReplaceWithExisting {
+            source: RawUsedEffect,
+            targets: Vec<RawUsedEffect>,
         },
         ApplyPreset {
             id: String,
@@ -1278,6 +1766,24 @@ unsafe fn execute_selected(alt_held: bool) {
         match st.mode {
             ConsoleMode::ApplyFx => {
                 let item = st.catalog.get(data_idx)?;
+                if !st.replace_targets.is_empty() {
+                    return match &item.kind {
+                        CatalogKind::Effect { match_name } => Some(PendingExec::ReplaceWithEffect {
+                            id: item.id.clone(),
+                            name: item.name.clone(),
+                            match_name: match_name.clone(),
+                            targets: st.replace_targets.clone(),
+                        }),
+                        CatalogKind::Preset { file_path, .. } => {
+                            Some(PendingExec::ReplaceWithPreset {
+                                id: item.id.clone(),
+                                name: item.name.clone(),
+                                file_path: file_path.clone(),
+                                targets: st.replace_targets.clone(),
+                            })
+                        }
+                    };
+                }
                 match &item.kind {
                     CatalogKind::Effect { match_name } => Some(PendingExec::ApplyEffect {
                         id: item.id.clone(),
@@ -1295,6 +1801,12 @@ unsafe fn execute_selected(alt_held: bool) {
             }
             ConsoleMode::UsedEffects => {
                 let u = st.used_effects.get(data_idx)?;
+                if !st.replace_targets.is_empty() {
+                    return Some(PendingExec::ReplaceWithExisting {
+                        source: u.raw.clone(),
+                        targets: st.replace_targets.clone(),
+                    });
+                }
                 Some(PendingExec::RevealUsed {
                     used_idx: data_idx,
                     comp_id: u.raw.comp_id,
@@ -1316,6 +1828,63 @@ unsafe fn execute_selected(alt_held: bool) {
     };
 
     match action {
+        PendingExec::ReplaceWithEffect {
+            id,
+            name,
+            match_name,
+            targets,
+        } => {
+            let res = dispatch_ae_script(
+                "replaceUsedEffects",
+                json!({
+                    "replaceKind": "effect",
+                    "newMatchName": match_name,
+                    "newDisplayName": name,
+                    "targets": serialize_replace_targets(&targets)
+                }),
+            );
+            finish_replace_result(res, Some(id), &name, targets.len());
+        }
+
+        PendingExec::ReplaceWithPreset {
+            id,
+            name,
+            file_path,
+            targets,
+        } => {
+            let res = dispatch_ae_script(
+                "replaceUsedEffects",
+                json!({
+                    "replaceKind": "preset",
+                    "presetFilePath": file_path,
+                    "newDisplayName": name,
+                    "targets": serialize_replace_targets(&targets)
+                }),
+            );
+            finish_replace_result(res, Some(id), &name, targets.len());
+        }
+
+        PendingExec::ReplaceWithExisting { source, targets } => {
+            let src_name = source.effect_name.clone();
+            let res = dispatch_ae_script(
+                "replaceUsedEffects",
+                json!({
+                    "replaceKind": "existingEffect",
+                    "newDisplayName": src_name,
+                    "sourceEffect": {
+                        "compId": source.comp_id,
+                        "compName": source.comp_name,
+                        "layerIndex": source.layer_index,
+                        "effectIndex": source.effect_index,
+                        "matchName": source.match_name,
+                        "effectName": source.effect_name
+                    },
+                    "targets": serialize_replace_targets(&targets)
+                }),
+            );
+            finish_replace_result(res, None, &src_name, targets.len());
+        }
+
         PendingExec::ApplyEffect {
             id,
             name,
@@ -1433,6 +2002,7 @@ unsafe fn show_inline_error(msg: &str) {
     }
     with_ui(|st| {
         let is_en = st.settings.language == "en";
+        st.toast_info.clear();
         st.toast_error = localize_error(msg, is_en);
     });
     apply_window_layout(false);
@@ -1489,6 +2059,38 @@ unsafe fn draw_text_line(hdc: HDC, text: &str, mut r: RECT, col: COLORREF, flags
     );
 }
 
+unsafe fn draw_small_checkbox(
+    hdc: HDC,
+    r: &RECT,
+    checked: bool,
+    hovered: bool,
+    pal: &ThemePalette,
+    dpi: u32,
+) {
+    let rad = scale_px(4, dpi).max(2);
+    if checked {
+        draw_round_box(hdc, r, rad, pal.prefix_used_bg, pal.violet);
+        let pen_w = scale_px(2, dpi).max(2);
+        let pen = CreatePen(PS_SOLID, pen_w, rgb(255, 255, 255));
+        let old_pen = SelectObject(hdc, pen as _);
+        let w = r.right - r.left;
+        let h = r.bottom - r.top;
+        MoveToEx(hdc, r.left + w * 22 / 100, r.top + h * 52 / 100, null_mut());
+        LineTo(hdc, r.left + w * 43 / 100, r.top + h * 74 / 100);
+        LineTo(hdc, r.left + w * 80 / 100, r.top + h * 28 / 100);
+        SelectObject(hdc, old_pen);
+        DeleteObject(pen as _);
+    } else {
+        draw_round_box(
+            hdc,
+            r,
+            rad,
+            pal.bg_search,
+            if hovered { pal.violet } else { pal.border_subtle },
+        );
+    }
+}
+
 enum PaintRow {
     Fx {
         vis_pos: usize,
@@ -1505,6 +2107,7 @@ enum PaintRow {
         vis_pos: usize,
         is_sel: bool,
         is_hov: bool,
+        checked: bool,
         effect_enabled: bool,
         fx_label: String,
         swatch_col: COLORREF,
@@ -1526,8 +2129,13 @@ struct PaintSnapshot {
     used_total_count: usize,
     total_filtered: usize,
     scroll_offset: usize,
+    checked_total_count: usize,
+    all_filtered_checked: bool,
+    replace_count: usize,
+    replace_sample_name: String,
     ctx_text: String,
     toast_error: String,
+    toast_info: String,
     hotkey_fx: String,
     hotkey_used: String,
     default_scope_str: String,
@@ -1546,7 +2154,13 @@ fn build_paint_snapshot(st: &UiState) -> PaintSnapshot {
     let recording_target = get_recording_target();
 
     let ctx_text = if st.mode == ConsoleMode::ApplyFx {
-        if st.active_comp_name.is_empty() {
+        if !st.replace_targets.is_empty() {
+            if is_en {
+                format!("Replace {} fx", st.replace_targets.len())
+            } else {
+                format!("替换 {} 项", st.replace_targets.len())
+            }
+        } else if st.active_comp_name.is_empty() {
             if is_en {
                 format!("{} items", st.catalog.len())
             } else {
@@ -1641,6 +2255,7 @@ fn build_paint_snapshot(st: &UiState) -> PaintSnapshot {
                     vis_pos,
                     is_sel,
                     is_hov,
+                    checked: st.checked_used.contains(&data_idx),
                     effect_enabled: u.effect_enabled,
                     fx_label,
                     swatch_col,
@@ -1650,6 +2265,19 @@ fn build_paint_snapshot(st: &UiState) -> PaintSnapshot {
             }
         }
     }
+
+    let checked_total_count = st.checked_used.len();
+    let all_filtered_checked = !st.filtered_indices.is_empty()
+        && st
+            .filtered_indices
+            .iter()
+            .all(|idx| st.checked_used.contains(idx));
+    let replace_count = st.replace_targets.len();
+    let replace_sample_name = st
+        .replace_targets
+        .first()
+        .map(|t| t.effect_name.clone())
+        .unwrap_or_default();
 
     PaintSnapshot {
         dpi,
@@ -1664,8 +2292,13 @@ fn build_paint_snapshot(st: &UiState) -> PaintSnapshot {
         used_total_count: st.used_effects.len(),
         total_filtered: st.filtered_indices.len(),
         scroll_offset: st.scroll_offset,
+        checked_total_count,
+        all_filtered_checked,
+        replace_count,
+        replace_sample_name,
         ctx_text,
         toast_error: st.toast_error.clone(),
+        toast_info: st.toast_info.clone(),
         hotkey_fx: st.settings.hotkey_fx.clone(),
         hotkey_used: st.settings.hotkey_used.clone(),
         default_scope_str: st.settings.default_used_scope.clone(),
@@ -1755,13 +2388,16 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
 
     let old_f = SelectObject(mem_dc, f_bold as _);
 
-    // Tab 1: ⚡ FXSearch · 添加 (with hover highlight)
+    // Tab 1: [search.svg icon] + FXSearch · 添加 (with hover highlight)
     let tab1_text = if snap.is_en {
-        "⚡ FXSearch · Add"
+        "FXSearch · Add"
     } else {
-        "⚡ FXSearch · 添加"
+        "FXSearch · 添加"
     };
-    let tab1_w = measure_text_width(mem_dc, tab1_text) + s(26);
+    let icon_sz = s(15);
+    let icon_gap = s(6);
+    let tab1_text_w = measure_text_width(mem_dc, tab1_text);
+    let tab1_w = s(12) + icon_sz + icon_gap + tab1_text_w + s(13);
     let tab1_r = RECT {
         left: s(10),
         top: s(6),
@@ -1769,7 +2405,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
         bottom: s(32),
     };
     let tab1_hov = snap.hover == HoverTarget::TabFx;
-    if snap.mode == ConsoleMode::ApplyFx {
+    let tab1_fg = if snap.mode == ConsoleMode::ApplyFx {
         draw_round_box(
             mem_dc,
             &tab1_r,
@@ -1777,7 +2413,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             if tab1_hov { pal.bg_sel_fx_hov } else { pal.bg_sel_fx },
             if tab1_hov { pal.cyan } else { pal.border_fx },
         );
-        draw_text_line(mem_dc, tab1_text, tab1_r, pal.cyan, DT_CENTER);
+        pal.cyan
     } else if tab1_hov {
         draw_round_box(
             mem_dc,
@@ -1786,10 +2422,29 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             pal.bg_topbtn_hover,
             pal.border_topbtn_hover,
         );
-        draw_text_line(mem_dc, tab1_text, tab1_r, pal.text_main, DT_CENTER);
+        pal.text_main
     } else {
-        draw_text_line(mem_dc, tab1_text, tab1_r, pal.text_muted, DT_CENTER);
-    }
+        pal.text_muted
+    };
+    deferred_icons.push(PendingIcon {
+        cx: tab1_r.left + s(12) + icon_sz / 2,
+        cy: (tab1_r.top + tab1_r.bottom) / 2,
+        size: icon_sz,
+        col: tab1_fg,
+        sdf: sdf_search_icon,
+    });
+    draw_text_line(
+        mem_dc,
+        tab1_text,
+        RECT {
+            left: tab1_r.left + s(12) + icon_sz + icon_gap,
+            top: tab1_r.top,
+            right: tab1_r.right - s(10),
+            bottom: tab1_r.bottom,
+        },
+        tab1_fg,
+        DT_LEFT,
+    );
     new_hits.push(HitBox {
         rect: tab1_r,
         action: HitAction::TabFx,
@@ -1807,8 +2462,6 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
     } else {
         "查找已用效果".to_string()
     };
-    let icon_sz = s(15);
-    let icon_gap = s(6);
     let tab2_text_w = measure_text_width(mem_dc, &used_label_only);
     let tab2_left = tab1_r.right + s(8);
     let tab2_w = s(12) + icon_sz + icon_gap + tab2_text_w + s(13);
@@ -2287,8 +2940,15 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
         };
         SelectObject(mem_dc, f_badge as _);
         if snap.mode == ConsoleMode::ApplyFx {
+            // Left search badge in ApplyFx mode: crisp `search.svg` vector icon!
             draw_round_box(mem_dc, &prefix_r, s(5), pal.prefix_fx_bg, pal.cyan);
-            draw_text_line(mem_dc, "FX", prefix_r, pal.prefix_icon_fg, DT_CENTER);
+            deferred_icons.push(PendingIcon {
+                cx: (prefix_r.left + prefix_r.right) / 2,
+                cy: (prefix_r.top + prefix_r.bottom) / 2,
+                size: s(15),
+                col: pal.prefix_icon_fg,
+                sdf: sdf_search_icon,
+            });
         } else {
             // Left search badge in Used Effects mode: crisp `boxicons--target` vector icon!
             draw_round_box(mem_dc, &prefix_r, s(5), pal.prefix_used_bg, pal.violet);
@@ -2317,7 +2977,427 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
 
         cur_y += search_h + 1;
 
-        if !snap.toast_error.is_empty() {
+        // 2b. Replace Picker Banner (supports BOTH Effects/Presets AND picking an Existing Tuned Effect!)
+        if snap.replace_count > 0 && snap.mode != ConsoleMode::Settings {
+            let picking_existing = snap.mode == ConsoleMode::UsedEffects;
+            let bar_h = s(30);
+            let bar_r = RECT {
+                left: 1,
+                top: cur_y,
+                right: width - 1,
+                bottom: cur_y + bar_h,
+            };
+            let bar_bg = if picking_existing {
+                pal.green_bg
+            } else {
+                pal.bg_sel_used
+            };
+            let bar_bdr = if picking_existing {
+                pal.green
+            } else {
+                pal.border_used
+            };
+            let bar_fg = if picking_existing {
+                pal.green
+            } else {
+                pal.violet
+            };
+            fill_solid_rect(mem_dc, &bar_r, bar_bg);
+            fill_solid_rect(
+                mem_dc,
+                &RECT {
+                    left: 1,
+                    top: bar_r.bottom - 1,
+                    right: width - 1,
+                    bottom: bar_r.bottom,
+                },
+                bar_bdr,
+            );
+
+            SelectObject(mem_dc, f_small as _);
+            let cancel_txt = if snap.is_en { "Cancel" } else { "取消" };
+            let cancel_w = measure_text_width(mem_dc, cancel_txt) + s(16);
+            let cancel_r = RECT {
+                left: width - s(10) - cancel_w,
+                top: cur_y + s(4),
+                right: width - s(10),
+                bottom: cur_y + bar_h - s(5),
+            };
+            let cancel_hov = snap.hover == HoverTarget::CancelReplace;
+            draw_round_box(
+                mem_dc,
+                &cancel_r,
+                s(5),
+                if cancel_hov {
+                    pal.bg_topbtn_hover
+                } else {
+                    pal.bg_topbtn_pill_idle
+                },
+                if cancel_hov { bar_fg } else { bar_bdr },
+            );
+            draw_text_line(mem_dc, cancel_txt, cancel_r, pal.text_main, DT_CENTER);
+            new_hits.push(HitBox {
+                rect: cancel_r,
+                action: HitAction::CancelReplace,
+            });
+
+            // Toggle button between "Pick Existing Tuned Effect" (pencil.svg) and "Pick New Effect / Preset" (search.svg)
+            let sw_txt = match (picking_existing, snap.is_en) {
+                (false, false) => "吸取已用效果",
+                (false, true) => "Pick Existing FX",
+                (true, false) => "选效果 / 预设",
+                (true, true) => "Effects / Presets",
+            };
+            SelectObject(mem_dc, f_bold as _);
+            let sw_icon_sz = s(14);
+            let sw_icon_gap = s(5);
+            let sw_w = s(9) + sw_icon_sz + sw_icon_gap + measure_text_width(mem_dc, sw_txt) + s(10);
+            let sw_r = RECT {
+                left: cancel_r.left - s(6) - sw_w,
+                top: cur_y + s(4),
+                right: cancel_r.left - s(6),
+                bottom: cur_y + bar_h - s(5),
+            };
+            let sw_hov = snap.hover == HoverTarget::SwitchReplaceSourceMode;
+            let sw_fg = if picking_existing { pal.cyan } else { pal.green };
+            draw_round_box(
+                mem_dc,
+                &sw_r,
+                s(5),
+                if picking_existing {
+                    if sw_hov { pal.bg_sel_fx_hov } else { pal.bg_sel_fx }
+                } else if sw_hov {
+                    pal.bg_topbtn_hover
+                } else {
+                    pal.bg_topbtn_pill_idle
+                },
+                if picking_existing {
+                    if sw_hov { pal.cyan } else { pal.border_fx }
+                } else if sw_hov {
+                    pal.green
+                } else {
+                    pal.border_used
+                },
+            );
+            deferred_icons.push(PendingIcon {
+                cx: sw_r.left + s(9) + sw_icon_sz / 2,
+                cy: (sw_r.top + sw_r.bottom) / 2,
+                size: sw_icon_sz,
+                col: sw_fg,
+                sdf: if picking_existing {
+                    sdf_search_icon
+                } else {
+                    sdf_sparkle_pencil
+                },
+            });
+            draw_text_line(
+                mem_dc,
+                sw_txt,
+                RECT {
+                    left: sw_r.left + s(9) + sw_icon_sz + sw_icon_gap,
+                    right: sw_r.right - s(6),
+                    ..sw_r
+                },
+                sw_fg,
+                DT_LEFT,
+            );
+            new_hits.push(HitBox {
+                rect: sw_r,
+                action: HitAction::SwitchReplaceSourceMode,
+            });
+
+            let sample = if snap.replace_sample_name.is_empty() {
+                String::new()
+            } else if snap.replace_count > 1 {
+                if snap.is_en {
+                    format!(" ({}, ...)", snap.replace_sample_name)
+                } else {
+                    format!("（{} 等）", snap.replace_sample_name)
+                }
+            } else if snap.is_en {
+                format!(" ({})", snap.replace_sample_name)
+            } else {
+                format!("（{}）", snap.replace_sample_name)
+            };
+            let banner_txt = if picking_existing {
+                if snap.is_en {
+                    format!(
+                        "Pick tuned source FX → copy params to {} target(s){}",
+                        snap.replace_count, sample
+                    )
+                } else {
+                    format!(
+                        "选择工程中调好参数的源效果 → 复制替换 {} 项{}",
+                        snap.replace_count, sample
+                    )
+                }
+            } else if snap.is_en {
+                format!(
+                    "⇄ Replacing {} fx{} → Pick Effect / .ffx Preset",
+                    snap.replace_count, sample
+                )
+            } else {
+                format!(
+                    "⇄ 正在替换 {} 项{} → 选新效果或 .ffx 预设",
+                    snap.replace_count, sample
+                )
+            };
+            let banner_text_left = if picking_existing {
+                let b_ic = s(14);
+                deferred_icons.push(PendingIcon {
+                    cx: s(12) + b_ic / 2,
+                    cy: cur_y + bar_h / 2,
+                    size: b_ic,
+                    col: bar_fg,
+                    sdf: sdf_sparkle_pencil,
+                });
+                s(12) + b_ic + s(6)
+            } else {
+                s(12)
+            };
+            SelectObject(mem_dc, f_bold as _);
+            draw_text_line(
+                mem_dc,
+                &banner_txt,
+                RECT {
+                    left: banner_text_left,
+                    top: cur_y,
+                    right: sw_r.left - s(8),
+                    bottom: cur_y + bar_h,
+                },
+                bar_fg,
+                DT_LEFT,
+            );
+            cur_y += bar_h;
+        } else if snap.mode == ConsoleMode::UsedEffects && snap.total_filtered > 0 {
+            // 2c. Normal Batch Multi-Select & Replace Toolbar in UsedEffects mode
+            let bar_h = s(32);
+            let bar_r = RECT {
+                left: 1,
+                top: cur_y,
+                right: width - 1,
+                bottom: cur_y + bar_h,
+            };
+            fill_solid_rect(mem_dc, &bar_r, pal.bg_topbar);
+            fill_solid_rect(
+                mem_dc,
+                &RECT {
+                    left: 1,
+                    top: bar_r.bottom - 1,
+                    right: width - 1,
+                    bottom: bar_r.bottom,
+                },
+                pal.border_subtle,
+            );
+
+            SelectObject(mem_dc, f_small as _);
+            let sel_all_txt = if snap.is_en {
+                if snap.all_filtered_checked {
+                    format!("Deselect All ({})", snap.total_filtered)
+                } else {
+                    format!("Select All ({})", snap.total_filtered)
+                }
+            } else if snap.all_filtered_checked {
+                format!("取消全选 ({})", snap.total_filtered)
+            } else {
+                format!("全选当前 ({})", snap.total_filtered)
+            };
+            let sel_all_w = measure_text_width(mem_dc, &sel_all_txt) + s(28);
+            let sel_all_r = RECT {
+                left: s(10),
+                top: cur_y + s(4),
+                right: s(10) + sel_all_w,
+                bottom: cur_y + bar_h - s(5),
+            };
+            let sel_all_hov = snap.hover == HoverTarget::BatchSelectAll;
+            draw_round_box(
+                mem_dc,
+                &sel_all_r,
+                s(5),
+                if sel_all_hov {
+                    pal.bg_topbtn_hover
+                } else {
+                    pal.bg_topbtn_pill_idle
+                },
+                if sel_all_hov {
+                    pal.border_topbtn_hover
+                } else {
+                    pal.border_subtle
+                },
+            );
+            let mini_cb = RECT {
+                left: sel_all_r.left + s(6),
+                top: (sel_all_r.top + sel_all_r.bottom - s(12)) / 2,
+                right: sel_all_r.left + s(18),
+                bottom: (sel_all_r.top + sel_all_r.bottom + s(12)) / 2,
+            };
+            draw_small_checkbox(mem_dc, &mini_cb, snap.all_filtered_checked, sel_all_hov, pal, snap.dpi);
+            draw_text_line(
+                mem_dc,
+                &sel_all_txt,
+                RECT {
+                    left: mini_cb.right + s(5),
+                    right: sel_all_r.right - s(4),
+                    ..sel_all_r
+                },
+                if sel_all_hov || snap.all_filtered_checked {
+                    pal.text_main
+                } else {
+                    pal.text_muted
+                },
+                DT_LEFT,
+            );
+            new_hits.push(HitBox {
+                rect: sel_all_r,
+                action: HitAction::ToggleSelectAllUsed,
+            });
+
+            if snap.checked_total_count > 0 {
+                let clr_txt = if snap.is_en { "Clear" } else { "清空" };
+                let clr_w = measure_text_width(mem_dc, clr_txt) + s(16);
+                let clr_r = RECT {
+                    left: sel_all_r.right + s(6),
+                    top: cur_y + s(4),
+                    right: sel_all_r.right + s(6) + clr_w,
+                    bottom: cur_y + bar_h - s(5),
+                };
+                let clr_hov = snap.hover == HoverTarget::BatchClear;
+                draw_round_box(
+                    mem_dc,
+                    &clr_r,
+                    s(5),
+                    if clr_hov {
+                        pal.bg_topbtn_hover
+                    } else {
+                        pal.bg_topbtn_pill_idle
+                    },
+                    if clr_hov {
+                        pal.border_topbtn_hover
+                    } else {
+                        pal.border_subtle
+                    },
+                );
+                draw_text_line(
+                    mem_dc,
+                    clr_txt,
+                    clr_r,
+                    if clr_hov { pal.text_main } else { pal.text_muted },
+                    DT_CENTER,
+                );
+                new_hits.push(HitBox {
+                    rect: clr_r,
+                    action: HitAction::ClearSelectedUsed,
+                });
+            }
+
+            // Right primary button: Replace Selected (N) / Replace Current
+            let rep_txt = if snap.checked_total_count > 0 {
+                if snap.is_en {
+                    format!("⇄ Replace Selected ({})...", snap.checked_total_count)
+                } else {
+                    format!("⇄ 替换已选 ({})...", snap.checked_total_count)
+                }
+            } else if snap.is_en {
+                "⇄ Replace Highlighted...".to_string()
+            } else {
+                "⇄ 替换当前项...".to_string()
+            };
+            SelectObject(mem_dc, f_bold as _);
+            let rep_w = measure_text_width(mem_dc, &rep_txt) + s(20);
+            let rep_r = RECT {
+                left: width - s(10) - rep_w,
+                top: cur_y + s(4),
+                right: width - s(10),
+                bottom: cur_y + bar_h - s(5),
+            };
+            let rep_hov = snap.hover == HoverTarget::BatchReplace;
+            draw_round_box(
+                mem_dc,
+                &rep_r,
+                s(5),
+                if snap.checked_total_count > 0 {
+                    if rep_hov { pal.bg_sel_used_hov } else { pal.bg_sel_used }
+                } else if rep_hov {
+                    pal.bg_sel_fx_hov
+                } else {
+                    pal.bg_sel_fx
+                },
+                if snap.checked_total_count > 0 {
+                    if rep_hov { pal.violet } else { pal.border_used }
+                } else if rep_hov {
+                    pal.cyan
+                } else {
+                    pal.border_fx
+                },
+            );
+            draw_text_line(
+                mem_dc,
+                &rep_txt,
+                rep_r,
+                if snap.checked_total_count > 0 {
+                    pal.violet
+                } else {
+                    pal.cyan
+                },
+                DT_CENTER,
+            );
+            new_hits.push(HitBox {
+                rect: rep_r,
+                action: HitAction::StartReplaceUsed,
+            });
+
+            // Delete button to the left of Replace button
+            let del_txt = if snap.checked_total_count > 0 {
+                if snap.is_en {
+                    format!("Delete ({})", snap.checked_total_count)
+                } else {
+                    format!("删除已选 ({})", snap.checked_total_count)
+                }
+            } else if snap.is_en {
+                "Delete".to_string()
+            } else {
+                "删除当前".to_string()
+            };
+            SelectObject(mem_dc, f_bold as _);
+            let del_w = measure_text_width(mem_dc, &del_txt) + s(18);
+            let del_r = RECT {
+                left: rep_r.left - s(6) - del_w,
+                top: cur_y + s(4),
+                right: rep_r.left - s(6),
+                bottom: cur_y + bar_h - s(5),
+            };
+            let del_hov = snap.hover == HoverTarget::BatchDelete;
+            draw_round_box(
+                mem_dc,
+                &del_r,
+                s(5),
+                if del_hov {
+                    pal.red_bg
+                } else {
+                    pal.bg_topbtn_pill_idle
+                },
+                if del_hov {
+                    pal.red_text
+                } else {
+                    pal.border_subtle
+                },
+            );
+            draw_text_line(
+                mem_dc,
+                &del_txt,
+                del_r,
+                pal.red_text,
+                DT_CENTER,
+            );
+            new_hits.push(HitBox {
+                rect: del_r,
+                action: HitAction::DeleteUsedEffects,
+            });
+
+            cur_y += bar_h;
+        }
+
+        if !snap.toast_error.is_empty() || !snap.toast_info.is_empty() {
             let err_h = s(28);
             let err_r = RECT {
                 left: 1,
@@ -2325,16 +3405,23 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 right: width - 1,
                 bottom: cur_y + err_h,
             };
-            fill_solid_rect(mem_dc, &err_r, pal.red_bg);
+            let is_err = !snap.toast_error.is_empty();
+            let toast_msg = if is_err {
+                &snap.toast_error
+            } else {
+                &snap.toast_info
+            };
+            SelectObject(mem_dc, f_small as _);
+            fill_solid_rect(mem_dc, &err_r, if is_err { pal.red_bg } else { pal.green_bg });
             draw_text_line(
                 mem_dc,
-                &snap.toast_error,
+                toast_msg,
                 RECT {
                     left: s(12),
                     right: width - s(12),
                     ..err_r
                 },
-                pal.red_text,
+                if is_err { pal.red_text } else { pal.green },
                 DT_LEFT,
             );
             cur_y += err_h;
@@ -2494,6 +3581,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                         vis_pos,
                         is_sel,
                         is_hov,
+                        checked,
                         effect_enabled,
                         fx_label,
                         swatch_col,
@@ -2508,6 +3596,8 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                         };
                         if *is_sel {
                             draw_round_box(mem_dc, &row_r, s(7), pal.bg_sel_used, pal.border_used);
+                        } else if *checked {
+                            draw_round_box(mem_dc, &row_r, s(7), pal.bg_sel_used, pal.border_subtle);
                         } else if *is_hov {
                             draw_round_box(mem_dc, &row_r, s(7), pal.bg_hover, pal.bg_hover);
                         }
@@ -2518,20 +3608,41 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                                 mem_dc,
                                 &format!("{}", vis_pos + 1),
                                 RECT {
-                                    left: row_r.left + s(6),
+                                    left: row_r.left + s(3),
                                     top: row_r.top,
-                                    right: row_r.left + s(24),
+                                    right: row_r.left + s(19),
                                     bottom: row_r.bottom,
                                 },
-                                if *is_sel { pal.violet } else { pal.text_dim },
+                                if *is_sel || *checked {
+                                    pal.violet
+                                } else {
+                                    pal.text_dim
+                                },
                                 DT_CENTER,
                             );
                         }
 
+                        let picking_source = snap.replace_count > 0;
+                        let (dot_left, text_left) = if picking_source {
+                            (row_r.left + s(28), row_r.left + s(42))
+                        } else {
+                            // Multi-select Checkbox in normal UsedEffects mode
+                            let cb_sz = s(15);
+                            let cb_r = RECT {
+                                left: row_r.left + s(22),
+                                top: (row_r.top + row_r.bottom - cb_sz) / 2,
+                                right: row_r.left + s(22) + cb_sz,
+                                bottom: (row_r.top + row_r.bottom + cb_sz) / 2,
+                            };
+                            let cb_hov = snap.hover == HoverTarget::UsedCheck(*vis_pos);
+                            draw_small_checkbox(mem_dc, &cb_r, *checked, cb_hov, pal, snap.dpi);
+                            (row_r.left + s(44), row_r.left + s(58))
+                        };
+
                         let dot_r = RECT {
-                            left: row_r.left + s(30),
+                            left: dot_left,
                             top: row_r.top + s(10),
-                            right: row_r.left + s(38),
+                            right: dot_left + s(8),
                             bottom: row_r.top + s(18),
                         };
                         let dot_col = if *effect_enabled {
@@ -2541,14 +3652,15 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                         };
                         draw_round_box(mem_dc, &dot_r, s(4), dot_col, dot_col);
 
+                        let right_hint_w = if picking_source { s(92) } else { s(80) };
                         SelectObject(mem_dc, f_item as _);
                         draw_text_line(
                             mem_dc,
                             fx_label,
                             RECT {
-                                left: row_r.left + s(46),
+                                left: text_left,
                                 top: row_r.top + s(3),
-                                right: row_r.right - s(80),
+                                right: row_r.right - right_hint_w,
                                 bottom: row_r.top + s(23),
                             },
                             if *effect_enabled {
@@ -2560,9 +3672,9 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                         );
 
                         let swatch_r = RECT {
-                            left: row_r.left + s(46),
+                            left: text_left,
                             top: row_r.top + s(27),
-                            right: row_r.left + s(54),
+                            right: text_left + s(8),
                             bottom: row_r.top + s(35),
                         };
                         fill_solid_rect(mem_dc, &swatch_r, *swatch_col);
@@ -2572,9 +3684,9 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                             mem_dc,
                             meta_line,
                             RECT {
-                                left: row_r.left + s(60),
+                                left: text_left + s(14),
                                 top: row_r.top + s(22),
-                                right: row_r.right - s(80),
+                                right: row_r.right - right_hint_w,
                                 bottom: row_r.bottom - s(2),
                             },
                             if *is_active_comp {
@@ -2587,21 +3699,39 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
 
                         draw_text_line(
                             mem_dc,
-                            if snap.is_en { "Locate ↵" } else { "回车定位 ↵" },
+                            if picking_source {
+                                if snap.is_en { "Use Source ↵" } else { "作为源替换 ↵" }
+                            } else if snap.is_en {
+                                "Locate ↵"
+                            } else {
+                                "回车定位 ↵"
+                            },
                             RECT {
-                                left: row_r.right - s(76),
+                                left: row_r.right - right_hint_w,
                                 top: row_r.top,
                                 right: row_r.right - s(10),
                                 bottom: row_r.bottom,
                             },
-                            pal.text_dim,
+                            if picking_source { pal.green } else { pal.text_dim },
                             DT_RIGHT,
                         );
 
+                        // Row hit box first, Checkbox hit box after (hit-test scans in reverse!)
                         new_hits.push(HitBox {
                             rect: row_r,
                             action: HitAction::RowClick(*vis_pos),
                         });
+                        if !picking_source {
+                            new_hits.push(HitBox {
+                                rect: RECT {
+                                    left: row_r.left + s(16),
+                                    top: row_r.top,
+                                    right: row_r.left + s(43),
+                                    bottom: row_r.bottom,
+                                },
+                                action: HitAction::ToggleUsedCheck(*vis_pos),
+                            });
+                        }
                     }
                 }
                 cur_y += row_h;
@@ -2693,36 +3823,61 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
     );
 
     SelectObject(mem_dc, f_small as _);
-    let footer_str = match (snap.mode, snap.is_en) {
-        (ConsoleMode::ApplyFx, false) => {
+    let footer_str = match (snap.mode, snap.replace_count > 0, snap.is_en) {
+        (ConsoleMode::ApplyFx, true, false) => {
+            "↑↓ 选择新效果/预设  ·  Enter 确认批量替换  ·  Tab 切到吸取已用效果  ·  Esc 取消"
+        }
+        (ConsoleMode::ApplyFx, true, true) => {
+            "↑↓ Pick Effect / .ffx Preset  ·  Enter Replace  ·  Tab Pick Existing FX  ·  Esc Cancel"
+        }
+        (ConsoleMode::UsedEffects, true, false) => {
+            "↑↓ 选择已调好参数的源效果  ·  Enter 完整复制参数并批量替换  ·  Tab 切回效果/预设  ·  Esc 取消"
+        }
+        (ConsoleMode::UsedEffects, true, true) => {
+            "↑↓ Pick tuned source FX  ·  Enter Clone params & Replace  ·  Tab Effects/Presets  ·  Esc Cancel"
+        }
+        (ConsoleMode::ApplyFx, false, false) => {
             "↑↓ 选择  ·  Enter 应用  ·  Alt+Enter 新建调整层  ·  Ctrl+S 收藏  ·  Tab 查找已用效果  ·  Esc 关闭"
         }
-        (ConsoleMode::ApplyFx, true) => {
+        (ConsoleMode::ApplyFx, false, true) => {
             "↑↓ Select  ·  Enter Apply  ·  Alt+Enter Adj Layer  ·  Ctrl+S Star  ·  Tab Used FX  ·  Esc Close"
         }
-        (ConsoleMode::UsedEffects, false) => {
-            "↑↓ 选择  ·  Enter 跳转合成并定位图层  ·  Alt+C 切全工程/当前合成  ·  Alt+Enter 开关fx  ·  Tab 返回"
+        (ConsoleMode::UsedEffects, false, false) => {
+            "滑动勾选  ·  Alt+A 全选  ·  Ctrl+R 替换  ·  Alt+Del 删除  ·  Enter 定位  ·  Alt+Enter 开关fx"
         }
-        (ConsoleMode::UsedEffects, true) => {
-            "↑↓ Select  ·  Enter Open Comp & Locate  ·  Alt+C All/Active Comp  ·  Alt+Enter Toggle fx  ·  Tab Back"
+        (ConsoleMode::UsedEffects, false, true) => {
+            "Drag check  ·  Alt+A All  ·  Ctrl+R Replace  ·  Alt+Del Delete  ·  Enter Locate"
         }
-        (ConsoleMode::Settings, false) => {
+        (ConsoleMode::Settings, _, false) => {
             "点击热键栏后直接按下任意组合键即可自定义绑定   ·   按 Esc 返回搜索界面"
         }
-        (ConsoleMode::Settings, true) => {
+        (ConsoleMode::Settings, _, true) => {
             "Click a shortcut row and press any key combination to bind   ·   Press Esc to return"
         }
     };
+    let ver_str = format!("v{}", PLUGIN_VERSION);
+    let ver_w = measure_text_width(mem_dc, &ver_str) + s(12);
     draw_text_line(
         mem_dc,
         footer_str,
         RECT {
             left: s(12),
-            right: width - s(12),
+            right: width - s(10) - ver_w,
             ..footer_r
         },
         pal.text_dim,
         DT_LEFT,
+    );
+    draw_text_line(
+        mem_dc,
+        &ver_str,
+        RECT {
+            left: width - s(10) - ver_w,
+            right: width - s(10),
+            ..footer_r
+        },
+        pal.text_dim,
+        DT_RIGHT,
     );
 
     SelectObject(mem_dc, old_f);
@@ -2756,6 +3911,11 @@ unsafe fn toggle_filter_or_scope_inline() {
             st.fx_filter = st.fx_filter.next();
         } else if st.mode == ConsoleMode::UsedEffects {
             st.used_scope = st.used_scope.toggle();
+            st.settings.default_used_scope = match st.used_scope {
+                UsedScope::ActiveComp => "active".to_string(),
+                UsedScope::AllProject => "all".to_string(),
+            };
+            save_settings(&st.settings);
         }
         st.selected_pos = 0;
         st.scroll_offset = 0;
@@ -2774,8 +3934,16 @@ unsafe fn handle_nav_key(vk: u32) -> bool {
             InvalidateRect(get_popup_hwnd(), null(), 0);
             return true;
         }
-        let in_settings = with_ui(|s| s.mode == ConsoleMode::Settings).unwrap_or(false);
-        if in_settings {
+        let (in_settings, in_replace) = with_ui(|s| {
+            (
+                s.mode == ConsoleMode::Settings,
+                !s.replace_targets.is_empty() && s.mode != ConsoleMode::Settings,
+            )
+        })
+        .unwrap_or((false, false));
+        if in_replace {
+            cancel_replace_picker();
+        } else if in_settings {
             // Do NOT invoke AEGP_ExecuteScript when returning from Settings on Esc!
             switch_mode_inline(ConsoleMode::ApplyFx, false);
         } else {
@@ -2785,9 +3953,17 @@ unsafe fn handle_nav_key(vk: u32) -> bool {
     }
 
     if vk == VK_TAB as u32 {
-        let cur_mode = with_ui(|s| s.mode).unwrap_or(ConsoleMode::ApplyFx);
+        let (cur_mode, in_replace) = with_ui(|s| (s.mode, !s.replace_targets.is_empty()))
+            .unwrap_or((ConsoleMode::ApplyFx, false));
         if ctrl && cur_mode == ConsoleMode::UsedEffects {
             toggle_filter_or_scope_inline();
+        } else if in_replace {
+            let next = if cur_mode == ConsoleMode::ApplyFx {
+                ConsoleMode::UsedEffects
+            } else {
+                ConsoleMode::ApplyFx
+            };
+            switch_replace_source_mode(next);
         } else {
             let next = if cur_mode == ConsoleMode::ApplyFx {
                 ConsoleMode::UsedEffects
@@ -2810,6 +3986,33 @@ unsafe fn handle_nav_key(vk: u32) -> bool {
     if alt && vk == b'F' as u32 {
         if with_ui(|s| s.mode == ConsoleMode::ApplyFx).unwrap_or(false) {
             toggle_filter_or_scope_inline();
+            return true;
+        }
+    }
+
+    if ctrl && vk == b'R' as u32 {
+        if with_ui(|s| s.mode == ConsoleMode::UsedEffects && s.replace_targets.is_empty())
+            .unwrap_or(false)
+        {
+            start_replace_picker();
+            return true;
+        }
+    }
+
+    if alt && vk == b'A' as u32 {
+        if with_ui(|s| s.mode == ConsoleMode::UsedEffects && s.replace_targets.is_empty())
+            .unwrap_or(false)
+        {
+            toggle_select_all_used_filtered();
+            return true;
+        }
+    }
+
+    if (alt || ctrl) && vk == VK_DELETE as u32 {
+        if with_ui(|s| s.mode == ConsoleMode::UsedEffects && s.replace_targets.is_empty())
+            .unwrap_or(false)
+        {
+            execute_delete_used();
             return true;
         }
     }
@@ -2879,6 +4082,13 @@ fn map_hit_to_hover(act: HitAction) -> HoverTarget {
         HitAction::ToggleSettings => HoverTarget::SettingsBtn,
         HitAction::ScrollbarThumb | HitAction::ScrollbarTrack => HoverTarget::ScrollbarThumb,
         HitAction::RowClick(pos) | HitAction::StarClick(pos) => HoverTarget::Row(pos),
+        HitAction::ToggleUsedCheck(pos) => HoverTarget::UsedCheck(pos),
+        HitAction::ToggleSelectAllUsed => HoverTarget::BatchSelectAll,
+        HitAction::ClearSelectedUsed => HoverTarget::BatchClear,
+        HitAction::DeleteUsedEffects => HoverTarget::BatchDelete,
+        HitAction::StartReplaceUsed => HoverTarget::BatchReplace,
+        HitAction::SwitchReplaceSourceMode => HoverTarget::SwitchReplaceSourceMode,
+        HitAction::CancelReplace => HoverTarget::CancelReplace,
         HitAction::ToggleLanguage => HoverTarget::SettingsItem(0),
         HitAction::ToggleTheme => HoverTarget::SettingsItem(1),
         HitAction::StartRecordFxHotkey => HoverTarget::SettingsItem(2),
@@ -3014,6 +4224,7 @@ unsafe extern "system" fn popup_wnd_proc(
                             with_ui(|st| {
                                 st.query = text;
                                 st.toast_error.clear();
+                                st.toast_info.clear();
                                 st.selected_pos = 0;
                                 st.scroll_offset = 0;
                                 recompute_filtered(st);
@@ -3094,6 +4305,82 @@ unsafe extern "system" fn popup_wnd_proc(
                     return 0;
                 }
 
+                // 1b. Handle active click-and-drag checkbox swipe multi-select in UsedEffects mode
+                let drag_check_res = with_ui(|st| -> Option<bool> {
+                    if !st.dragging_used_check {
+                        return None;
+                    }
+                    let mut min_row_top = i32::MAX;
+                    let mut max_row_bot = i32::MIN;
+                    let mut min_vis = usize::MAX;
+                    let mut max_vis = 0usize;
+                    let mut target_vis: Option<usize> = None;
+
+                    for hb in &st.hit_boxes {
+                        if let HitAction::RowClick(vis_pos) = hb.action {
+                            min_row_top = min_row_top.min(hb.rect.top);
+                            max_row_bot = max_row_bot.max(hb.rect.bottom);
+                            min_vis = min_vis.min(vis_pos);
+                            max_vis = max_vis.max(vis_pos);
+                            if y >= hb.rect.top && y < hb.rect.bottom {
+                                target_vis = Some(vis_pos);
+                            }
+                        }
+                    }
+
+                    // Gentle edge auto-scroll when sweeping past the bottom/top visible row
+                    let max_scroll = st.filtered_indices.len().saturating_sub(MAX_VISIBLE_ROWS);
+                    if target_vis.is_none() && min_row_top < max_row_bot {
+                        if y >= max_row_bot && st.scroll_offset < max_scroll {
+                            st.scroll_offset += 1;
+                            let newly_vis = (st.scroll_offset + MAX_VISIBLE_ROWS - 1)
+                                .min(st.filtered_indices.len().saturating_sub(1));
+                            target_vis = Some(newly_vis);
+                        } else if y < min_row_top && st.scroll_offset > 0 {
+                            st.scroll_offset -= 1;
+                            target_vis = Some(st.scroll_offset);
+                        } else if y >= max_row_bot && max_vis < st.filtered_indices.len() {
+                            target_vis = Some(max_vis);
+                        } else if y < min_row_top && min_vis < st.filtered_indices.len() {
+                            target_vis = Some(min_vis);
+                        }
+                    }
+
+                    let mut changed = false;
+                    if let Some(cur_vis) = target_vis {
+                        let prev_vis = st.drag_check_last_vis.unwrap_or(cur_vis);
+                        let lo = prev_vis.min(cur_vis);
+                        let hi = prev_vis.max(cur_vis);
+                        for p in lo..=hi {
+                            if let Some(&data_idx) = st.filtered_indices.get(p) {
+                                let applied = if st.drag_check_target_state {
+                                    st.checked_used.insert(data_idx)
+                                } else {
+                                    st.checked_used.remove(&data_idx)
+                                };
+                                if applied {
+                                    changed = true;
+                                }
+                            }
+                        }
+                        if st.drag_check_last_vis != Some(cur_vis) {
+                            st.drag_check_last_vis = Some(cur_vis);
+                            st.selected_pos = cur_vis;
+                            changed = true;
+                        }
+                    }
+                    Some(changed)
+                })
+                .flatten();
+
+                if let Some(changed) = drag_check_res {
+                    SetCursor(LoadCursorW(null_mut(), IDC_HAND));
+                    if changed {
+                        InvalidateRect(hwnd, null(), 0);
+                    }
+                    return 0;
+                }
+
                 // 2. Hit-test hover state across top buttons, scrollbar, settings, and rows
                 let (changed, is_interactive) = with_ui(|st| {
                     let mut hit_act: Option<HitAction> = None;
@@ -3115,6 +4402,13 @@ unsafe extern "system" fn popup_wnd_proc(
                                 | HitAction::ScrollbarTrack
                                 | HitAction::StarClick(_)
                                 | HitAction::RowClick(_)
+                                | HitAction::ToggleUsedCheck(_)
+                                | HitAction::ToggleSelectAllUsed
+                                | HitAction::ClearSelectedUsed
+                                | HitAction::DeleteUsedEffects
+                                | HitAction::StartReplaceUsed
+                                | HitAction::SwitchReplaceSourceMode
+                                | HitAction::CancelReplace
                                 | HitAction::ToggleLanguage
                                 | HitAction::ToggleTheme
                                 | HitAction::StartRecordFxHotkey
@@ -3167,17 +4461,31 @@ unsafe extern "system" fn popup_wnd_proc(
             }
 
             WM_LBUTTONUP => {
-                let was_dragging = with_ui(|st| {
-                    if st.dragging_scrollbar {
+                let (was_dragging, was_drag_check) = with_ui(|st| {
+                    let sb = if st.dragging_scrollbar {
                         st.dragging_scrollbar = false;
                         true
                     } else {
                         false
-                    }
+                    };
+                    let chk = if st.dragging_used_check {
+                        st.dragging_used_check = false;
+                        st.drag_check_last_vis = None;
+                        true
+                    } else {
+                        false
+                    };
+                    (sb || chk, chk)
                 })
-                .unwrap_or(false);
+                .unwrap_or((false, false));
                 if was_dragging {
                     ReleaseCapture();
+                    if was_drag_check {
+                        let edit_hwnd = EDIT_HWND_ATOMIC.load(Ordering::SeqCst) as HWND;
+                        if !edit_hwnd.is_null() {
+                            let _ = SetFocus(edit_hwnd);
+                        }
+                    }
                     InvalidateRect(hwnd, null(), 0);
                 }
                 0
@@ -3227,8 +4535,22 @@ unsafe extern "system" fn popup_wnd_proc(
                             SetCapture(hwnd);
                             InvalidateRect(hwnd, null(), 0);
                         }
-                        HitAction::TabFx => switch_mode_inline(ConsoleMode::ApplyFx, false),
-                        HitAction::TabUsed => switch_mode_inline(ConsoleMode::UsedEffects, true),
+                        HitAction::TabFx => {
+                            let in_rep = with_ui(|s| !s.replace_targets.is_empty()).unwrap_or(false);
+                            if in_rep {
+                                switch_replace_source_mode(ConsoleMode::ApplyFx);
+                            } else {
+                                switch_mode_inline(ConsoleMode::ApplyFx, false);
+                            }
+                        }
+                        HitAction::TabUsed => {
+                            let in_rep = with_ui(|s| !s.replace_targets.is_empty()).unwrap_or(false);
+                            if in_rep {
+                                switch_replace_source_mode(ConsoleMode::UsedEffects);
+                            } else {
+                                switch_mode_inline(ConsoleMode::UsedEffects, true);
+                            }
+                        }
                         HitAction::ToggleFilterOrScope => {
                             toggle_filter_or_scope_inline();
                             if !edit_hwnd.is_null() {
@@ -3248,6 +4570,67 @@ unsafe extern "system" fn popup_wnd_proc(
                             if !edit_hwnd.is_null() {
                                 let _ = SetFocus(edit_hwnd);
                             }
+                        }
+                        HitAction::ToggleUsedCheck(pos) => {
+                            let new_state = with_ui(|st| -> Option<bool> {
+                                if st.mode != ConsoleMode::UsedEffects {
+                                    return None;
+                                }
+                                let &data_idx = st.filtered_indices.get(pos)?;
+                                let now_checked = if st.checked_used.remove(&data_idx) {
+                                    false
+                                } else {
+                                    st.checked_used.insert(data_idx);
+                                    true
+                                };
+                                st.dragging_used_check = true;
+                                st.drag_check_target_state = now_checked;
+                                st.drag_check_last_vis = Some(pos);
+                                st.selected_pos = pos;
+                                st.toast_error.clear();
+                                st.toast_info.clear();
+                                Some(now_checked)
+                            })
+                            .flatten();
+                            if new_state.is_some() {
+                                SetCapture(hwnd);
+                                InvalidateRect(hwnd, null(), 0);
+                            }
+                            if !edit_hwnd.is_null() {
+                                let _ = SetFocus(edit_hwnd);
+                            }
+                        }
+                        HitAction::ToggleSelectAllUsed => {
+                            toggle_select_all_used_filtered();
+                            if !edit_hwnd.is_null() {
+                                let _ = SetFocus(edit_hwnd);
+                            }
+                        }
+                        HitAction::ClearSelectedUsed => {
+                            clear_selected_used();
+                            if !edit_hwnd.is_null() {
+                                let _ = SetFocus(edit_hwnd);
+                            }
+                        }
+                        HitAction::DeleteUsedEffects => {
+                            execute_delete_used();
+                        }
+                        HitAction::StartReplaceUsed => {
+                            start_replace_picker();
+                        }
+                        HitAction::SwitchReplaceSourceMode => {
+                            let next = with_ui(|s| {
+                                if s.mode == ConsoleMode::ApplyFx {
+                                    ConsoleMode::UsedEffects
+                                } else {
+                                    ConsoleMode::ApplyFx
+                                }
+                            })
+                            .unwrap_or(ConsoleMode::UsedEffects);
+                            switch_replace_source_mode(next);
+                        }
+                        HitAction::CancelReplace => {
+                            cancel_replace_picker();
                         }
                         HitAction::RowClick(pos) => {
                             with_ui(|st| st.selected_pos = pos);
@@ -3514,6 +4897,99 @@ mod tests {
                 s.settings.theme = orig_theme.clone();
             });
             IS_LIGHT_THEME_ATOMIC.store(orig_theme == "light", Ordering::SeqCst);
+
+            // Test multi-select + batch replace picker flow in UsedEffects mode
+            with_ui(|s| {
+                s.used_effects = enrich_used_effects(vec![
+                    RawUsedEffect {
+                        comp_id: 1,
+                        comp_name: "Comp 1".to_string(),
+                        is_active_comp: true,
+                        layer_index: 1,
+                        layer_name: "Layer 1".to_string(),
+                        layer_label: 2,
+                        effect_index: 1,
+                        effect_name: "Fast Blur".to_string(),
+                        match_name: "ADBE Fast Blur".to_string(),
+                        effect_enabled: true,
+                    },
+                    RawUsedEffect {
+                        comp_id: 1,
+                        comp_name: "Comp 1".to_string(),
+                        is_active_comp: true,
+                        layer_index: 2,
+                        layer_name: "Layer 2".to_string(),
+                        layer_label: 3,
+                        effect_index: 1,
+                        effect_name: "Fast Blur".to_string(),
+                        match_name: "ADBE Fast Blur".to_string(),
+                        effect_enabled: true,
+                    },
+                    RawUsedEffect {
+                        comp_id: 1,
+                        comp_name: "Comp 1".to_string(),
+                        is_active_comp: true,
+                        layer_index: 3,
+                        layer_name: "Layer 3".to_string(),
+                        layer_label: 4,
+                        effect_index: 1,
+                        effect_name: "Glow".to_string(),
+                        match_name: "ADBE Glo2".to_string(),
+                        effect_enabled: true,
+                    },
+                ]);
+                s.mode = ConsoleMode::UsedEffects;
+                s.query = "fast blur".to_string();
+                recompute_filtered(s);
+            });
+            // Filtered list should have the 2 Fast Blur layers
+            assert_eq!(with_ui(|s| s.filtered_indices.len()).unwrap(), 2);
+            // Select all currently filtered -> checks both Fast Blur rows (not Glow!)
+            toggle_select_all_used_filtered();
+            assert_eq!(with_ui(|s| s.checked_used.len()).unwrap(), 2);
+            // Paint UsedEffects with batch bar + checkboxes
+            let hdc_u = GetDC(popup);
+            paint_popup(popup, hdc_u);
+            ReleaseDC(popup, hdc_u);
+
+            // Start Replace Picker -> switches to ApplyFx with 2 replace targets (and keeps Presets searchable!)
+            start_replace_picker();
+            assert_eq!(with_ui(|s| (s.mode, s.replace_targets.len())).unwrap(), (ConsoleMode::ApplyFx, 2));
+            let hdc_r = GetDC(popup);
+            paint_popup(popup, hdc_r);
+            ReleaseDC(popup, hdc_r);
+
+            // Switch to "Pick Existing Tuned Effect" source mode -> excludes the 2 target Fast Blurs, leaving only Glow!
+            switch_replace_source_mode(ConsoleMode::UsedEffects);
+            assert_eq!(
+                with_ui(|s| (s.mode, s.replace_targets.len(), s.filtered_indices.len())).unwrap(),
+                (ConsoleMode::UsedEffects, 2, 1)
+            );
+            let hdc_src = GetDC(popup);
+            paint_popup(popup, hdc_src);
+            ReleaseDC(popup, hdc_src);
+
+            // Press Esc -> cancels Replace Picker & restores UsedEffects with checkboxes preserved!
+            SendMessageW(popup, WM_KEYDOWN, VK_ESCAPE as usize, 0);
+            assert_eq!(
+                with_ui(|s| (s.mode, s.replace_targets.len(), s.checked_used.len())).unwrap(),
+                (ConsoleMode::UsedEffects, 0, 2)
+            );
+
+            // Test scope toggle persists into settings.default_used_scope (restore original afterwards)
+            let orig_scope = with_ui(|s| s.settings.default_used_scope.clone()).unwrap();
+            let orig_used_scope = with_ui(|s| s.used_scope).unwrap();
+            toggle_filter_or_scope_inline();
+            let toggled_scope = with_ui(|s| s.settings.default_used_scope.clone()).unwrap();
+            assert_ne!(orig_scope, toggled_scope);
+            with_ui(|s| {
+                s.settings.default_used_scope = orig_scope;
+                s.used_scope = orig_used_scope;
+                save_settings(&s.settings);
+                s.used_effects.clear();
+                s.checked_used.clear();
+                s.query.clear();
+            });
 
             // Open Settings & press Esc -> must return to ApplyFx cleanly without script call
             switch_mode_inline(ConsoleMode::Settings, false);

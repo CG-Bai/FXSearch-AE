@@ -37,47 +37,39 @@ if ($cargoContent -match '\[workspace\.package\][\s\S]*?version\s*=\s*"([^"]+)"'
 
 Write-Host "=== Building FXSearch v$Version (Plugin + Installer) ===" -ForegroundColor Cyan
 
-# 1. Build native AEGP plugin (FXSearch.aex)
+# 1. Build native AEGP plugin (target\release\fx_search.dll)
 Write-Host "[1/3] Compiling FXSearch.aex..." -ForegroundColor Yellow
 cargo build --release -p fx_search
 if ($LASTEXITCODE -ne 0) { throw "Failed to build fx_search plugin" }
 
 $PluginSrc = Join-Path $RootDir "target\release\fx_search.dll"
-$FxLabDir = Join-Path $RootDir "FXLab"
-$PluginDst = Join-Path $FxLabDir "FXSearch.aex"
 
-New-Item -ItemType Directory -Force -Path $FxLabDir | Out-Null
-Copy-Item -Path $PluginSrc -Destination $PluginDst -Force
-
-# Keep legacy FXSearch/FXSearch.aex synced if directory exists
-$LegacyDir = Join-Path $RootDir "FXSearch"
-if (Test-Path $LegacyDir) {
-    Copy-Item -Path $PluginSrc -Destination (Join-Path $LegacyDir "FXSearch.aex") -Force
-}
-
-# 2. Build standalone installer with embedded FXSearch.aex
+# 2. Build standalone installer with embedded target\release\fx_search.dll & src\FXSearch.jsx
 Write-Host "[2/3] Compiling FXSearch_Installer_v$Version.exe..." -ForegroundColor Yellow
 cargo build --release -p fxsearch-installer
 if ($LASTEXITCODE -ne 0) { throw "Failed to build fxsearch-installer" }
 
-# 3. Stage versioned release outputs into dist/
-Write-Host "[3/3] Packaging release artifacts..." -ForegroundColor Yellow
-$DistDir = Join-Path $RootDir "dist"
-$DistFxLab = Join-Path $DistDir "FXLab"
-$DistScriptPanels = Join-Path $DistDir "Scripts\ScriptUI Panels"
+# 3. Stage outputs into its own versioned folder dist\FXSearch-v<Version>\ (preserving all older versions!)
+Write-Host "[3/3] Packaging release artifacts into dist\FXSearch-v$Version\..." -ForegroundColor Yellow
+$VersionDir = Join-Path $RootDir "dist\FXSearch-v$Version"
+$DistFxLab = Join-Path $VersionDir "FXLab"
+$DistScriptPanels = Join-Path $VersionDir "Scripts\ScriptUI Panels"
 New-Item -ItemType Directory -Force -Path $DistFxLab | Out-Null
 New-Item -ItemType Directory -Force -Path $DistScriptPanels | Out-Null
 
 $InstallerSrc = Join-Path $RootDir "target\release\FXSearch_Installer.exe"
-$InstallerDst = Join-Path $DistDir "FXSearch_Installer_v$Version.exe"
+$InstallerDst = Join-Path $VersionDir "FXSearch_Installer_v$Version.exe"
+$PluginDst = Join-Path $DistFxLab "FXSearch.aex"
 $JsxSrc = Join-Path $RootDir "src\FXSearch.jsx"
+$JsxDst = Join-Path $DistScriptPanels "FXSearch.jsx"
 
 Copy-Item -Path $InstallerSrc -Destination $InstallerDst -Force
-Copy-Item -Path $PluginDst -Destination (Join-Path $DistFxLab "FXSearch.aex") -Force
-Copy-Item -Path $JsxSrc -Destination (Join-Path $DistScriptPanels "FXSearch.jsx") -Force
+Copy-Item -Path $PluginSrc -Destination $PluginDst -Force
+Copy-Item -Path $JsxSrc -Destination $JsxDst -Force
 
 Write-Host ""
 Write-Host "Build completed successfully!" -ForegroundColor Green
-Write-Host "  Installer : $InstallerDst"
-Write-Host "  Plugin    : $PluginDst"
-Write-Host "  Panel JSX : $(Join-Path $DistScriptPanels 'FXSearch.jsx')"
+Write-Host "  Release Dir : $VersionDir"
+Write-Host "  Installer   : $InstallerDst"
+Write-Host "  Plugin      : $PluginDst"
+Write-Host "  Panel JSX   : $JsxDst"
