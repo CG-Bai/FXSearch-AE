@@ -3,7 +3,7 @@ members = [".", "installer"]
 resolver = "2"
 
 [workspace.package]
-version = "1.1.3"
+version = "1.2.1"
 edition = "2021"
 authors = ["FXLab"]
 
@@ -28,6 +28,7 @@ pinyin = "0.10"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
+    "Win32_Networking_WinHttp",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_HiDpi",

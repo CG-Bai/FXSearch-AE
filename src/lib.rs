@@ -4,6 +4,7 @@ mod pinyin_util;
 mod presets;
 mod search;
 mod ui_win32;
+mod updater;
 
 use std::mem::zeroed;
 use std::ptr::null_mut;

@@ -14,6 +14,12 @@ pub struct AppSettings {
     /// UI color theme: "dark" or "light"
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// Automatically check GitHub Releases for updates in the background (once per 24h)
+    #[serde(default = "default_true_bool")]
+    pub auto_check_update: bool,
+    /// Unix timestamp (seconds) of the last completed update check
+    #[serde(default)]
+    pub last_update_check: u64,
     /// Hotkey to open FXSearch in "Apply FX / Presets" mode (default: "Ctrl+Space")
     pub hotkey_fx: String,
     /// Hotkey to open FXSearch directly in "Used Effects Finder" mode (default: "Ctrl+Shift+Space")
@@ -51,6 +57,8 @@ impl Default for AppSettings {
         Self {
             language: "zh".to_string(),
             theme: "dark".to_string(),
+            auto_check_update: true,
+            last_update_check: 0,
             hotkey_fx: "Ctrl+Space".to_string(),
             hotkey_used: "Ctrl+Shift+Space".to_string(),
             only_in_ae: true,

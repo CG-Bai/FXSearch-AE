@@ -61,6 +61,10 @@ use crate::search::{
     build_catalog, enrich_used_effects, filter_catalog, filter_used_effects, CatalogItem,
     CatalogKind, ConsoleMode, EnrichedUsedEffect, FxTypeFilter, RawUsedEffect, UsedScope,
 };
+use crate::updater::{
+    fetch_latest_release, is_newer_version, now_unix_secs, open_release_url, should_auto_check,
+    UpdateCheckState, CURRENT_VERSION, GITHUB_RELEASES_URL,
+};
 
 pub const WM_APP_TOGGLE_FX: u32 = WM_APP + 10;
 pub const WM_APP_TOGGLE_USED: u32 = WM_APP + 11;
@@ -69,6 +73,7 @@ pub const WM_APP_OPEN_USED: u32 = WM_APP + 13;
 pub const WM_APP_HIDE_POPUP: u32 = WM_APP + 14;
 pub const WM_APP_RECORD_KEY: u32 = WM_APP + 15;
 pub const WM_APP_OPEN_SETTINGS: u32 = WM_APP + 16;
+pub const WM_APP_UPDATE_RESULT: u32 = WM_APP + 17;
 
 const BASE_WIDTH: i32 = 600;
 const MAX_VISIBLE_ROWS: usize = 8;
@@ -430,6 +435,9 @@ enum HitAction {
     StartRecordFxHotkey,
     StartRecordUsedHotkey,
     ToggleDefaultScope,
+    ToggleAutoUpdate,
+    CheckOrOpenUpdate,
+    OpenUpdateUrl,
     RescanCatalog,
     OpenConfigFolder,
     ChangeConfigFolder,
@@ -458,6 +466,7 @@ enum HoverTarget {
     BatchReplace,
     SwitchReplaceSourceMode,
     CancelReplace,
+    FooterUpdate,
     SettingsItem(usize),
 }
 
@@ -473,6 +482,81 @@ static SUPPRESS_EDIT_CHANGE: AtomicBool = AtomicBool::new(false);
 static MODAL_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 static EDIT_ORIG_WNDPROC: AtomicIsize = AtomicIsize::new(0);
 static RECORDING_TARGET: AtomicU32 = AtomicU32::new(0);
+static AUTO_UPDATE_TRIGGERED: AtomicBool = AtomicBool::new(false);
+static UPDATE_STATE: OnceLock<RwLock<UpdateCheckState>> = OnceLock::new();
+
+fn update_state_lock() -> &'static RwLock<UpdateCheckState> {
+    UPDATE_STATE.get_or_init(|| RwLock::new(UpdateCheckState::Idle))
+}
+
+fn get_update_state() -> UpdateCheckState {
+    update_state_lock()
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or(UpdateCheckState::Idle)
+}
+
+fn set_update_state(next: UpdateCheckState) {
+    if let Ok(mut g) = update_state_lock().write() {
+        *g = next;
+    }
+}
+
+fn spawn_update_check(manual: bool) {
+    if matches!(get_update_state(), UpdateCheckState::Checking) {
+        return;
+    }
+    if manual {
+        set_update_state(UpdateCheckState::Checking);
+        unsafe {
+            let popup = get_popup_hwnd();
+            if !popup.is_null() {
+                InvalidateRect(popup, null(), 0);
+            }
+        }
+    }
+
+    std::thread::spawn(move || {
+        let (next_state, record_ts) = match fetch_latest_release() {
+            Ok(info) => {
+                if is_newer_version(&info.latest_version, CURRENT_VERSION) {
+                    (
+                        UpdateCheckState::UpdateAvailable {
+                            latest_version: info.latest_version,
+                            html_url: info.html_url,
+                        },
+                        true,
+                    )
+                } else if manual {
+                    (UpdateCheckState::UpToDate, true)
+                } else {
+                    (UpdateCheckState::Idle, true)
+                }
+            }
+            Err(err) => {
+                if manual {
+                    (UpdateCheckState::Failed(err), false)
+                } else {
+                    // Silent auto-check: ignore offline/timeout quietly
+                    return;
+                }
+            }
+        };
+
+        set_update_state(next_state);
+        unsafe {
+            let popup = get_popup_hwnd();
+            if !popup.is_null() {
+                let _ = windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
+                    popup,
+                    WM_APP_UPDATE_RESULT,
+                    if record_ts { 1 } else { 0 },
+                    0,
+                );
+            }
+        }
+    });
+}
 
 pub fn is_modal_dialog_open() -> bool {
     MODAL_DIALOG_OPEN.load(Ordering::SeqCst)
@@ -1010,7 +1094,7 @@ fn compute_desired_logical_height(st: &UiState) -> i32 {
     };
 
     if st.mode == ConsoleMode::Settings {
-        return top_h + 252 + footer_h;
+        return top_h + 288 + footer_h;
     }
 
     let search_h = 46;
@@ -1324,6 +1408,23 @@ pub unsafe fn open_popup_in_mode(target_mode: ConsoleMode, toggle_if_same: bool)
     });
 
     apply_window_layout(true);
+
+    #[cfg(not(test))]
+    {
+        if !AUTO_UPDATE_TRIGGERED.swap(true, Ordering::SeqCst) {
+            let need_check = with_ui(|st| {
+                should_auto_check(
+                    st.settings.auto_check_update,
+                    st.settings.last_update_check,
+                    now_unix_secs(),
+                )
+            })
+            .unwrap_or(false);
+            if need_check {
+                spawn_update_check(false);
+            }
+        }
+    }
 }
 
 pub unsafe fn hide_popup_and_focus_ae() {
@@ -2139,6 +2240,8 @@ struct PaintSnapshot {
     hotkey_fx: String,
     hotkey_used: String,
     default_scope_str: String,
+    auto_check_update: bool,
+    update_state: UpdateCheckState,
     rows: Vec<PaintRow>,
 }
 
@@ -2302,6 +2405,8 @@ fn build_paint_snapshot(st: &UiState) -> PaintSnapshot {
         hotkey_fx: st.settings.hotkey_fx.clone(),
         hotkey_used: st.settings.hotkey_used.clone(),
         default_scope_str: st.settings.default_used_scope.clone(),
+        auto_check_update: st.settings.auto_check_update,
+        update_state: get_update_state(),
         rows,
     }
 }
@@ -2677,7 +2782,14 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             (_, true) => "All Comps in Project (Default)".to_string(),
         };
 
-        let settings_rows: [(&str, String, HitAction, bool, usize); 5] = [
+        let auto_upd_val = match (snap.auto_check_update, snap.is_en) {
+            (true, false) => "已开启 (点击关闭)".to_string(),
+            (false, false) => "已关闭 (点击开启)".to_string(),
+            (true, true) => "Enabled (Click to disable)".to_string(),
+            (false, true) => "Disabled (Click to enable)".to_string(),
+        };
+
+        let settings_rows: [(&str, String, HitAction, bool, usize); 6] = [
             (
                 if snap.is_en {
                     "Interface Language / 界面语言"
@@ -2732,6 +2844,17 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
                 HitAction::ToggleDefaultScope,
                 false,
                 4,
+            ),
+            (
+                if snap.is_en {
+                    "Auto Check for Updates (GitHub)"
+                } else {
+                    "自动检查更新（GitHub Releases）"
+                },
+                auto_upd_val,
+                HitAction::ToggleAutoUpdate,
+                false,
+                5,
             ),
         ];
 
@@ -2795,8 +2918,8 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
 
         cur_y += s(8);
         let total_inner_w = width - pad_x * 2;
-        let gap = s(10);
-        let col_w = (total_inner_w - gap * 2) / 3;
+        let gap = s(8);
+        let col_w = (total_inner_w - gap * 3) / 4;
 
         let btn_rescan = RECT {
             left: pad_x,
@@ -2804,7 +2927,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             right: pad_x + col_w,
             bottom: cur_y + s(32),
         };
-        let hov_rescan = snap.hover == HoverTarget::SettingsItem(5);
+        let hov_rescan = snap.hover == HoverTarget::SettingsItem(6);
         draw_round_box(
             mem_dc,
             &btn_rescan,
@@ -2833,13 +2956,95 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             action: HitAction::RescanCatalog,
         });
 
-        let btn_dir = RECT {
+        let btn_upd = RECT {
             left: btn_rescan.right + gap,
             top: cur_y,
             right: btn_rescan.right + gap + col_w,
             bottom: cur_y + s(32),
         };
-        let hov_dir = snap.hover == HoverTarget::SettingsItem(6);
+        let hov_upd = snap.hover == HoverTarget::SettingsItem(7);
+        let (upd_label, upd_bg, upd_bdr, upd_fg) = match &snap.update_state {
+            UpdateCheckState::Checking => (
+                if snap.is_en {
+                    "Checking...".to_string()
+                } else {
+                    "检查中...".to_string()
+                },
+                pal.bg_search,
+                pal.border_subtle,
+                pal.text_muted,
+            ),
+            UpdateCheckState::UpToDate => (
+                if snap.is_en {
+                    "Up to Date ✓".to_string()
+                } else {
+                    "已是最新 ✓".to_string()
+                },
+                if hov_upd { pal.bg_topbtn_hover } else { pal.green_bg },
+                pal.green,
+                pal.green,
+            ),
+            UpdateCheckState::UpdateAvailable { latest_version, .. } => (
+                if snap.is_en {
+                    format!("Get v{} ↗", latest_version)
+                } else {
+                    format!("下载 v{} ↗", latest_version)
+                },
+                if hov_upd {
+                    pal.bg_sel_used_hov
+                } else {
+                    pal.bg_sel_used
+                },
+                if hov_upd { pal.amber } else { pal.border_used },
+                pal.amber,
+            ),
+            UpdateCheckState::Failed(_) => (
+                if snap.is_en {
+                    "Retry Check".to_string()
+                } else {
+                    "检查失败 (重试)".to_string()
+                },
+                if hov_upd { pal.bg_topbtn_hover } else { pal.bg_search },
+                if hov_upd {
+                    pal.border_topbtn_hover
+                } else {
+                    pal.border_subtle
+                },
+                pal.amber,
+            ),
+            UpdateCheckState::Idle => (
+                if snap.is_en {
+                    "Check Update".to_string()
+                } else {
+                    "检查更新".to_string()
+                },
+                if hov_upd {
+                    pal.bg_topbtn_hover
+                } else {
+                    pal.bg_search
+                },
+                if hov_upd {
+                    pal.border_topbtn_hover
+                } else {
+                    pal.border_subtle
+                },
+                pal.text_main,
+            ),
+        };
+        draw_round_box(mem_dc, &btn_upd, s(6), upd_bg, upd_bdr);
+        draw_text_line(mem_dc, &upd_label, btn_upd, upd_fg, DT_CENTER);
+        new_hits.push(HitBox {
+            rect: btn_upd,
+            action: HitAction::CheckOrOpenUpdate,
+        });
+
+        let btn_dir = RECT {
+            left: btn_upd.right + gap,
+            top: cur_y,
+            right: btn_upd.right + gap + col_w,
+            bottom: cur_y + s(32),
+        };
+        let hov_dir = snap.hover == HoverTarget::SettingsItem(8);
         draw_round_box(
             mem_dc,
             &btn_dir,
@@ -2858,9 +3063,9 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
         draw_text_line(
             mem_dc,
             if snap.is_en {
-                "Open Config Dir"
+                "Open Config"
             } else {
-                "打开配置文件夹"
+                "打开配置目录"
             },
             btn_dir,
             pal.text_main,
@@ -2877,7 +3082,7 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             right: width - pad_x,
             bottom: cur_y + s(32),
         };
-        let hov_chg = snap.hover == HoverTarget::SettingsItem(7);
+        let hov_chg = snap.hover == HoverTarget::SettingsItem(9);
         draw_round_box(
             mem_dc,
             &btn_change_dir,
@@ -2896,9 +3101,9 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
         draw_text_line(
             mem_dc,
             if snap.is_en {
-                "Set Config Dir..."
+                "Set Config..."
             } else {
-                "更改配置文件夹..."
+                "更改配置目录..."
             },
             btn_change_dir,
             pal.text_main,
@@ -3855,30 +4060,76 @@ unsafe fn paint_popup(hwnd: HWND, hdc_dest: HDC) {
             "Click a shortcut row and press any key combination to bind   ·   Press Esc to return"
         }
     };
-    let ver_str = format!("v{}", PLUGIN_VERSION);
-    let ver_w = measure_text_width(mem_dc, &ver_str) + s(12);
-    draw_text_line(
-        mem_dc,
-        footer_str,
-        RECT {
-            left: s(12),
-            right: width - s(10) - ver_w,
-            ..footer_r
-        },
-        pal.text_dim,
-        DT_LEFT,
-    );
-    draw_text_line(
-        mem_dc,
-        &ver_str,
-        RECT {
-            left: width - s(10) - ver_w,
-            right: width - s(10),
-            ..footer_r
-        },
-        pal.text_dim,
-        DT_RIGHT,
-    );
+    if let UpdateCheckState::UpdateAvailable {
+        ref latest_version, ..
+    } = snap.update_state
+    {
+        let upd_str = if snap.is_en {
+            format!("Update v{} ↗", latest_version)
+        } else {
+            format!("新版本 v{} ↗", latest_version)
+        };
+        let upd_w = measure_text_width(mem_dc, &upd_str) + s(14);
+        let upd_r = RECT {
+            left: width - s(8) - upd_w,
+            top: footer_r.top + s(4),
+            right: width - s(8),
+            bottom: footer_r.bottom - s(4),
+        };
+        let upd_hov = snap.hover == HoverTarget::FooterUpdate;
+        draw_round_box(
+            mem_dc,
+            &upd_r,
+            s(5),
+            if upd_hov {
+                pal.bg_sel_fx_hov
+            } else {
+                pal.bg_sel_fx
+            },
+            if upd_hov { pal.cyan } else { pal.border_fx },
+        );
+        draw_text_line(
+            mem_dc,
+            footer_str,
+            RECT {
+                left: s(12),
+                right: upd_r.left - s(8),
+                ..footer_r
+            },
+            pal.text_dim,
+            DT_LEFT,
+        );
+        draw_text_line(mem_dc, &upd_str, upd_r, pal.cyan, DT_CENTER);
+        new_hits.push(HitBox {
+            rect: upd_r,
+            action: HitAction::OpenUpdateUrl,
+        });
+    } else {
+        let ver_str = format!("v{}", PLUGIN_VERSION);
+        let ver_w = measure_text_width(mem_dc, &ver_str) + s(12);
+        draw_text_line(
+            mem_dc,
+            footer_str,
+            RECT {
+                left: s(12),
+                right: width - s(10) - ver_w,
+                ..footer_r
+            },
+            pal.text_dim,
+            DT_LEFT,
+        );
+        draw_text_line(
+            mem_dc,
+            &ver_str,
+            RECT {
+                left: width - s(10) - ver_w,
+                right: width - s(10),
+                ..footer_r
+            },
+            pal.text_dim,
+            DT_RIGHT,
+        );
+    }
 
     SelectObject(mem_dc, old_f);
     DeleteObject(f_bold as _);
@@ -4094,9 +4345,12 @@ fn map_hit_to_hover(act: HitAction) -> HoverTarget {
         HitAction::StartRecordFxHotkey => HoverTarget::SettingsItem(2),
         HitAction::StartRecordUsedHotkey => HoverTarget::SettingsItem(3),
         HitAction::ToggleDefaultScope => HoverTarget::SettingsItem(4),
-        HitAction::RescanCatalog => HoverTarget::SettingsItem(5),
-        HitAction::OpenConfigFolder => HoverTarget::SettingsItem(6),
-        HitAction::ChangeConfigFolder => HoverTarget::SettingsItem(7),
+        HitAction::ToggleAutoUpdate => HoverTarget::SettingsItem(5),
+        HitAction::RescanCatalog => HoverTarget::SettingsItem(6),
+        HitAction::CheckOrOpenUpdate => HoverTarget::SettingsItem(7),
+        HitAction::OpenConfigFolder => HoverTarget::SettingsItem(8),
+        HitAction::ChangeConfigFolder => HoverTarget::SettingsItem(9),
+        HitAction::OpenUpdateUrl => HoverTarget::FooterUpdate,
         HitAction::DragHeader => HoverTarget::None,
     }
 }
@@ -4414,6 +4668,9 @@ unsafe extern "system" fn popup_wnd_proc(
                                 | HitAction::StartRecordFxHotkey
                                 | HitAction::StartRecordUsedHotkey
                                 | HitAction::ToggleDefaultScope
+                                | HitAction::ToggleAutoUpdate
+                                | HitAction::CheckOrOpenUpdate
+                                | HitAction::OpenUpdateUrl
                                 | HitAction::RescanCatalog
                                 | HitAction::OpenConfigFolder
                                 | HitAction::ChangeConfigFolder
@@ -4693,6 +4950,36 @@ unsafe extern "system" fn popup_wnd_proc(
                             });
                             InvalidateRect(hwnd, null(), 0);
                         }
+                        HitAction::ToggleAutoUpdate => {
+                            clear_recording_target();
+                            with_ui(|st| {
+                                st.settings.auto_check_update = !st.settings.auto_check_update;
+                                save_settings(&st.settings);
+                            });
+                            InvalidateRect(hwnd, null(), 0);
+                        }
+                        HitAction::CheckOrOpenUpdate => {
+                            clear_recording_target();
+                            match get_update_state() {
+                                UpdateCheckState::UpdateAvailable { html_url, .. } => {
+                                    open_release_url(&html_url);
+                                    hide_popup_and_focus_ae();
+                                }
+                                UpdateCheckState::Checking => {}
+                                _ => {
+                                    spawn_update_check(true);
+                                }
+                            }
+                        }
+                        HitAction::OpenUpdateUrl => {
+                            clear_recording_target();
+                            let url = match get_update_state() {
+                                UpdateCheckState::UpdateAvailable { html_url, .. } => html_url,
+                                _ => GITHUB_RELEASES_URL.to_string(),
+                            };
+                            open_release_url(&url);
+                            hide_popup_and_focus_ae();
+                        }
                         HitAction::RescanCatalog => {
                             clear_recording_target();
                             let dirs = with_ui(|st| {
@@ -4827,6 +5114,18 @@ unsafe extern "system" fn popup_wnd_proc(
             }
             WM_APP_OPEN_SETTINGS => {
                 open_popup_in_mode(ConsoleMode::Settings, false);
+                0
+            }
+            WM_APP_UPDATE_RESULT => {
+                if wparam == 1 {
+                    with_ui(|st| {
+                        st.settings.last_update_check = now_unix_secs();
+                        save_settings(&st.settings);
+                    });
+                }
+                if is_popup_visible() {
+                    InvalidateRect(hwnd, null(), 0);
+                }
                 0
             }
 
@@ -4990,6 +5289,19 @@ mod tests {
                 s.checked_used.clear();
                 s.query.clear();
             });
+
+            // Test rendering UpdateAvailable footer pill & Settings update controls cleanly
+            set_update_state(UpdateCheckState::UpdateAvailable {
+                latest_version: "9.9.9".to_string(),
+                html_url: GITHUB_RELEASES_URL.to_string(),
+            });
+            for m in [ConsoleMode::ApplyFx, ConsoleMode::Settings] {
+                switch_mode_inline(m, false);
+                let hdc_upd = GetDC(popup);
+                paint_popup(popup, hdc_upd);
+                ReleaseDC(popup, hdc_upd);
+            }
+            set_update_state(UpdateCheckState::Idle);
 
             // Open Settings & press Esc -> must return to ApplyFx cleanly without script call
             switch_mode_inline(ConsoleMode::Settings, false);
